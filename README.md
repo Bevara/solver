@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.7.js and mm_solver_1.0.7.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.8.js and mm_solver_1.0.8.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,16 +48,16 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.7"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.8"`.
 
 ```bash
 source <emsdk 7.0.0>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.7.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.8.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.7` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.8` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
@@ -117,6 +117,13 @@ encoder too; before, it was ignored, a single key frame came out and the
 first DASH segment only arrived once the whole file was transcoded. `fintra`
 still works and wins when both are set. Only `src/filters/enc_webcodec.c`
 moved, no header, and the surface is identical to 1.0.6.
+
+1.0.8 leaves the page's title alone. The SDL video output set the window
+caption - "GPAC <version>", then the source's name - and under emscripten SDL
+writes a window's title into `document.title`, so every page showing a
+universal canvas lost its own. `modules/sdl_out/video.c` no longer sets a
+caption, nor names the window it creates, when built for emscripten. Nothing
+else moved.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
