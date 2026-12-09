@@ -352,7 +352,12 @@ qui attend le prochain bloc de fetch(). Sans vsync (vbench) ni sortie audio,
 rien d'autre n'est planifie et la session se terminait apres le premier bloc
 recu (49 images sur 813 pour un Ogg de 4 Mo). On verifie donc qu'aucun fetch
 n'est en cours avant de conclure ; un fetch sans progression pendant
-EM_FETCH_STALL_MS termine quand meme, pour ne jamais rester bloque.*/
+EM_FETCH_STALL_MS termine quand meme, pour ne jamais rester bloque.
+
+Le registre des fetchs est celui de l'instance (Module), pas de la fabrique
+partagee (libgpac) : plusieurs balises d'une page font tourner chacune leur
+instance dans le thread principal, et une instance ne doit attendre que ses
+propres fetchs (voir fs_fetch_setup dans downloader_emscripten.c).*/
 #define EM_FETCH_STALL_MS 5000
 static u32 em_fetch_idle_start = 0;
 static double em_fetch_idle_bytes = -1;
@@ -360,10 +365,10 @@ static double em_fetch_idle_bytes = -1;
 static Bool em_fetch_in_flight(void)
 {
 	double bytes = EM_ASM_DOUBLE({
-		if (typeof libgpac === 'undefined' || !libgpac._fetchers || !libgpac._fetchers.length) return -1;
+		if (!Module._fetchers || !Module._fetchers.length) return -1;
 		let active = false;
 		let bytes = 0;
-		for (const f of libgpac._fetchers) {
+		for (const f of Module._fetchers) {
 			if (f._state !== 3 && f._state !== 4) active = true;
 			bytes += (f._bytes || 0);
 		}
