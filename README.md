@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.8.js and mm_solver_1.0.8.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.9.js and mm_solver_1.0.9.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,16 +48,16 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.8"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.9"`.
 
 ```bash
 source <emsdk 7.0.0>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.8.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.9.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.8` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.9` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
@@ -124,6 +124,18 @@ writes a window's title into `document.title`, so every page showing a
 universal canvas lost its own. `modules/sdl_out/video.c` no longer sets a
 caption, nor names the window it creates, when built for emscripten. Nothing
 else moved.
+
+1.0.9 lets several solver instances share a page. Each progressive tag runs
+its own instance in the page's thread, and the emscripten download manager
+kept its fetch registry on the shared `libgpac` factory: instances looked
+their fetchers up by a session pointer that only means something in their own
+heap, and replies went to the wrong instance. With three progressive Smacker
+clips on one page, a clip aborted on "memory access out of bounds" or on
+"No data received from fetch", then fell back to whole-file decoding. The
+registry now lives on `Module`, the instance
+(`src/utils/downloader_emscripten.c` and `em_fetch_in_flight` in `gpac.c`),
+and a finished download is marked done, so a fetched source no longer ends
+5 s late on the stall timer. No header moved.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
