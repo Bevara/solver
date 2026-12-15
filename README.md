@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.9.js and mm_solver_1.0.9.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.10.js and mm_solver_1.0.10.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,23 +48,23 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.9"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.10"`.
 
 ```bash
 source <emsdk 7.0.0>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.9.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.10.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.9` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.10` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit aed21fc0d) with
+(`filters/third_parties/gpac`, branch `raw`, commit bafc420df) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
@@ -136,6 +136,16 @@ registry now lives on `Module`, the instance
 (`src/utils/downloader_emscripten.c` and `em_fetch_in_flight` in `gpac.c`),
 and a finished download is marked done, so a fetched source no longer ends
 5 s late on the stall timer. No header moved.
+
+1.0.10 keeps a session going when one of its links cannot be made. Asked for
+`c=aac` in a browser whose WebCodecs has no AAC encoder (Chromium as Debian
+builds it), GPAC drops the audio track; the encoder it had loaded then removed
+an output nobody was connected to, a counter was never lowered
+(`gf_filter_pid_remove`), and the session stopped handing control back to the
+browser: the page froze. The STOP sent up the dropped track is also marked as
+a disconnection now (`gf_filter_renegotiate_output_dst`), so a demultiplexer
+no longer aborts the download the video is still reading. Only
+`src/filter_core/filter_pid.c` and `filter.c` moved, no header.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
