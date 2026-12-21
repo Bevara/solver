@@ -64,7 +64,7 @@ runtime is.
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit bafc420df) with
+(`filters/third_parties/gpac`, branch `raw`, commit 8c007bf41) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
