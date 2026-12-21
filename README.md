@@ -51,7 +51,7 @@ For more details, please visit our documentation at https://bevara.com/documenta
 main module that accessors link against, named by pages as `using="mm_solver_1.0.10"`.
 
 ```bash
-source <emsdk 7.0.0>/emsdk_env.sh      # third_parties/emsdk_vers.txt
+source <emsdk 7.0.5>/emsdk_env.sh      # third_parties/emsdk_vers.txt
 bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.10.js and .wasm, signs, uploads
 ```
 
