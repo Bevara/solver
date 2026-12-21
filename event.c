@@ -1,8 +1,12 @@
 #include <gpac/main.h>
 #include <gpac/filters.h>
+#include <emscripten.h>
 
 GF_Err evt_ret_val;
 extern GF_FilterSession *session;
+extern u32 compositor_mode;
+void unload_compositor(void);
+const char *get_metadata(void);
 //void cleanup_file_io();
 
 static u32 enable_reports = 0;
@@ -330,8 +334,17 @@ void destroy()
 	 * main() nulls this global once it tears the session down normally,
 	 * and calling gf_fs_del() again here would double-free it. */
 	if (session) {
-		gf_fs_del(session);
+		GF_FilterSession *tmp_sess = session;
+		//the pids go with the session, and the page may ask after its end
+		get_metadata();
+		//before the deletion, not after: were it to trap, em_main_loop would go on with a freed session
 		session = NULL;
+		emscripten_cancel_main_loop();
+#ifndef GPAC_DISABLE_COMPOSITOR
+		if (compositor_mode)
+			unload_compositor();
+#endif
+		gf_fs_del(tmp_sess);
 	}
 	//cleanup_file_io();
 }

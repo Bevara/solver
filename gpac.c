@@ -87,6 +87,10 @@ static u64 run_start_time = 0;
 //Bevara
 GF_Filter *dst;
 
+//metadata.cpp: what the filters found in the file
+const char *get_metadata(void);
+void check_metadata(void);
+
 #ifdef GPAC_CONFIG_EMSCRIPTEN
 static Bool has_console;
 void SET_CONSOLE(int code)
@@ -419,9 +423,11 @@ static Bool em_webcodec_in_flight(void)
 static void em_main_loop(void*arg)
 {
 	u32 run = run_steps;
+	Double start = emscripten_get_now();
 	window_swap = GF_FALSE;
 	while (session && run) {
 		GF_Err e = gf_fs_run(session);
+		check_metadata();
 
 		if (gf_fs_is_last_task(session)) {
 			if (em_fetch_in_flight()) break;
@@ -436,6 +442,10 @@ static void em_main_loop(void*arg)
 		if (use_video_display && window_swap) {
 			break;
 		}
+		//with nothing new to draw - a video that ended, the wait for the next picture - each step can wait for the
+		//date of its next task, and run_steps of them would hold the page for seconds
+		if (use_video_display && (emscripten_get_now() - start > 8))
+			break;
 		run--;
 	}
 }
@@ -1698,6 +1708,9 @@ exit:
 	if (compositor_mode)
 		unload_compositor();
 #endif
+
+	//the pids go with the session, and the page asks after its end
+	get_metadata();
 
 	if (exit_nocleanup && nb_loops == 0) {
 			gf_fs_stop(session);

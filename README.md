@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.10.js and mm_solver_1.0.10.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.11.js and mm_solver_1.0.11.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,16 +48,16 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.10"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.11"`.
 
 ```bash
 source <emsdk 7.0.0>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.10.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.11.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.10` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.11` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
@@ -158,6 +158,35 @@ response not served as `application/wasm`, a browser without
 synchronously on the main thread is loaded from its bytes, as before. The time
 taken for each module is reported in `message.timings.sideModules`. This is in
 `loader.js` and the JavaScript runtime only: the surface is unchanged.
+
+1.0.11 shows 360-degree video cut in regions or in tiles. The compositor maps on
+the sphere the projection, the region-wise packing, the rotation and the stereo
+layout that `isobmff` reads from OMAF files (cube maps included), and the tiles of
+a DASH mosaic (SRD), which it used to put a quarter turn away from the front, over
+the picture of the whole instead of below it, or stopped while still in view. The
+same source gives sharper and truer 360-degree pictures in general: YUV textures
+are filtered, and HD video whose colours are not signaled is read as BT.709.
+Nineteen symbols are exported for the DASH client (`dashin`); none is removed, no
+header moved.
+
+1.0.11 also fixes two freezes of the canvas. The session was run a hundred steps
+per browser frame, up to 2.8 s once the video had ended: it now stops after 8 ms.
+And the callback of a closed audio device kept running on freed memory, which
+stopped the session with "divide by zero" about one time in eight.
+
+The `destroy` message can now end a session that is running, the interactive ones
+included: up to 1.0.10 it ended in a memory error, and the universal canvas did not
+send it. A canvas taken out of the page kept its main thread busy for good; it stops
+with the universal tags from 1.0.10.
+
+1.0.11 also gives the page what the file says of itself (`metadata()` of the
+universal tags), as mm_solver_minimal does from 1.0.4. A filter that reads a format
+sets a string property, `Metadata`, a JSON object, on its output pid; `metadata.cpp`
+merges those of the session and the loader gives them, as `metadata`, in the final
+message (`null` if no filter gives any), or as soon as they are set to a page that
+asks with `metadata: true`; `metadataOnly: true` stops the session there.
+`get_properties(["pids"])` describes the output pids of every filter with all their
+properties. Filters built for an earlier 1.0.x load unchanged.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are

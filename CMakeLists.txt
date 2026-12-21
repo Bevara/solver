@@ -15,7 +15,7 @@ endif()
 
 # Pages name the solver with its whole version, using="mm_solver_<x.y.z>": keep it
 # equal to "version" in mm_solver.json.
-set(VERSION "1.0.10")
+set(VERSION "1.0.11")
 set(MODULE mm_solver_${VERSION})
 # The parent CMakeLists depends on this target by name; exporting it keeps the
 # two from drifting apart when VERSION is bumped (they had: the root still
@@ -45,6 +45,7 @@ SET(SOLVER_SRC
   event.c
   filter_register.c
   properties.cpp
+  metadata.cpp
   stats.c
   gpac.c
   gpac_help.c
