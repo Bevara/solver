@@ -98,7 +98,9 @@ typedef struct _xml_node
 	/*! list of children nodes of the node, for XML node type only - can be NULL if no content*/
 	GF_List *content;
 	/*! original pos in parent (used for DASH MPD)*/
-	u32 orig_pos;
+	u16 orig_pos;
+	/*! set to 1 if content comes from an existing XML and character checking should be skipped*/
+	u16 valid_content;
 } GF_XMLNode;
 
 /*! @} */
@@ -157,18 +159,32 @@ GF_SAXParser *gf_xml_sax_new(gf_xml_sax_node_start on_node_start,
 \param parser the SAX parser to destroy
 */
 void gf_xml_sax_del(GF_SAXParser *parser);
-/*! Inits the parser with string containing BOM, if any. BOM must be 4 char string with 0 terminaison. If BOM is NULL, parsing will assume UTF-8 compatible coding
+/*! Initializes the parser with a null-terminated UTF-8 initial buffer. UTF-16 input is not supported by this function; use gf_xml_sax_init_len.
 \param parser the SAX parser to init
-\param BOM the 4 character with 0 terminaison BOM or NULL
+\param BOM the initial buffer, including a BOM if present, or NULL to initialize as UTF-8 without parsing data
 \return error code if any
 */
 GF_Err gf_xml_sax_init(GF_SAXParser *parser, unsigned char *BOM);
-/*! Parses input string data. string data MUST be terminated by the 0 character (eg 2 0s for UTF-16)
+/*! Initializes the parser with an initial payload of byte_len bytes. A BOM, if present, is included in the payload. One trailing NUL terminator may be included and is ignored; for UTF-16 it must be an aligned 0x0000 code unit. Embedded NULs are invalid. A BOM split across calls is detected before parsing continues.
+\param parser the SAX parser to init
+\param data the initial payload
+\param byte_len payload size in bytes
+\return error code if any
+*/
+GF_Err gf_xml_sax_init_len(GF_SAXParser *parser, const unsigned char *data, u32 byte_len);
+/*! Parses a null-terminated UTF-8 input string. UTF-16 input is not supported by this function; use gf_xml_sax_parse_len.
 \param parser the SAX parser to use
 \param string_bytes the string to parse
 \return error code if any
 */
 GF_Err gf_xml_sax_parse(GF_SAXParser *parser, const void *string_bytes);
+/*! Parses an input payload of byte_len bytes using the encoding selected at initialization. One trailing NUL terminator may be included and is ignored; for UTF-16 it must be an aligned 0x0000 code unit. Embedded NULs are invalid. UTF-16 code units and surrogate pairs split across calls are buffered.
+\param parser the SAX parser to use
+\param data the input payload
+\param byte_len payload size in bytes
+\return error code if any
+*/
+GF_Err gf_xml_sax_parse_len(GF_SAXParser *parser, const void *data, u32 byte_len);
 /*! Suspends or resumes SAX parsing.
 	When resuming on file, the function will run until suspended/end of file/error
 	When resuming on steram, the function will simply return
@@ -196,7 +212,7 @@ u32 gf_xml_sax_get_line(GF_SAXParser *parser);
 \param att_name attribute name to look for
 \param att_value value for this attribute
 \param substitute gives the name of an additional XML node type to inspect to match the node. May be NULL.
-\param get_attr gives the name of the attribute in the substitute node that matches the condition. If substitue node with name atribute is found, the content of the name attribute is returned. May be NULL.
+\param get_attr gives the name of the attribute in the substitute node that matches the condition. If substitute node with name attribute is found, the content of the name attribute is returned. May be NULL.
 \param end_pattern gives a string indicating where to stop looking in the document. May be NULL.
 \param is_substitute is set to GF_TRUE if the return value corresponds to the content of the name attribute of the substitute element
 \return name of the XML node found, or NULL if no match. This string has to be freed by the caller using gf_free
@@ -266,12 +282,19 @@ void gf_xml_dom_del(GF_DOMParser *parser);
 \return error code if any
 */
 GF_Err gf_xml_dom_parse(GF_DOMParser *parser, const char *file, gf_xml_sax_progress OnProgress, void *cbk);
-/*! Parses an XML document or fragment contained in memory
+/*! Parses a null-terminated UTF-8 XML document or fragment contained in memory. UTF-16 input is not supported by this function; use gf_xml_dom_parse_string_len.
 \param parser the DOM parser to use
 \param string the string to parse
 \return error code if any
 */
 GF_Err gf_xml_dom_parse_string(GF_DOMParser *parser, char *string);
+/*! Parses an XML document or fragment contained in a byte payload. byte_len is the available payload size in bytes; it may include one trailing NUL terminator, which is ignored. For UTF-16, the terminator must be an aligned 0x0000 code unit. A BOM, if present, must be included in the payload. UTF-8, UTF-16LE and UTF-16BE are supported.
+\param parser the DOM parser to use
+\param data the input payload
+\param byte_len available payload size in bytes
+\return error code if any
+*/
+GF_Err gf_xml_dom_parse_string_len(GF_DOMParser *parser, const void *data, u32 byte_len);
 /*! Gets the last error that happened during the parsing. The parser aborts at the first error found within a SAX callback
 \param parser the DOM parser to use
 \return last error code if any
@@ -282,6 +305,12 @@ const char *gf_xml_dom_get_error(GF_DOMParser *parser);
 \return last loaded line number
 */
 u32 gf_xml_dom_get_line(GF_DOMParser *parser);
+
+/*! Enable marking all text nodes as already validated , so that re-serializing will skip text string checking
+\param dom the dom parser
+\return error if any
+ */
+GF_Err gf_xml_dom_enable_passthrough(GF_DOMParser *dom);
 
 /*! Gets the number of root nodes in the document (not XML compliant, but used in DASH for remote periods)
 \param parser the DOM parser to use
@@ -295,7 +324,7 @@ u32 gf_xml_dom_get_root_nodes_count(GF_DOMParser *parser);
 */
 GF_XMLNode *gf_xml_dom_get_root_idx(GF_DOMParser *parser, u32 idx);
 
-/*! Gets the root node of the document and assign the parser root to NULL.
+/*! Gets the root node of the document and assigns the parser root to NULL.
 \param parser the DOM parser to use
 \return the root element at the given index, or NULL if error. The element must be freed by the caller
 */
@@ -308,7 +337,6 @@ GF_XMLNode *gf_xml_dom_detach_root(GF_DOMParser *parser);
 \return The resulting serialization. The string has to be freed with gf_free
  */
 char *gf_xml_dom_serialize(GF_XMLNode *node, Bool content_only, Bool no_escape);
-
 
 /*! Serialize a root document node - same as \ref gf_xml_dom_serialize but insert \code <?xml version="1.0" encoding="UTF-8"?> \endcode at beginning
 \param node the node to flush
@@ -367,7 +395,7 @@ void gf_xml_dom_node_reset(GF_XMLNode *node, Bool reset_attribs, Bool reset_chil
 \param expected_ns_prefix optional expected namespace prefix for node n
 \return error code or GF_OK
  */
-GF_Err gf_xml_get_element_check_namespace(const GF_XMLNode *n, const char *expected_node_name, const char *expected_ns_prefix);
+GF_Err gf_xml_dom_node_check_namespace(const GF_XMLNode *n, const char *expected_node_name, const char *expected_ns_prefix);
 
 /*! Writes a string to an xml file and replaces forbidden chars with xml entities
  *\param file       the xml output file
@@ -376,6 +404,13 @@ GF_Err gf_xml_get_element_check_namespace(const GF_XMLNode *n, const char *expec
  *\param after     optional string suffix (assumed xml-valid, pass NULL if not needed)
  */
 void gf_xml_dump_string(FILE* file, const char* before, const char* str, const char* after);
+
+/*! Deep cloning of a node
+ *\param node  the node to clone
+ *\return the cloned node
+ */
+GF_XMLNode *gf_xml_dom_node_clone(GF_XMLNode *node);
+
 
 /*! @} */
 

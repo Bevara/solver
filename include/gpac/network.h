@@ -2,7 +2,7 @@
  *			GPAC - Multimedia Framework C SDK
  *
  *			Authors: Jean Le Feuvre
- *			Copyright (c) Telecom ParisTech 2000-2023
+ *			Copyright (c) Telecom ParisTech 2000-2026
  *					All rights reserved
  *
  *  This file is part of GPAC / common tools sub-project
@@ -146,7 +146,7 @@ Bool gf_url_is_relative(const char *url);
 Returns a pointer to the first colon at the end of a filename or URL, if any.
 
 If assign_sep is specified, for example '=', the function will make sure that the colon is after the file extension if found and that '=' is not present between colon and file ext.
-This is used to parse 'a:b.mp4:c' (expected result ':c...' and not ':b...') vs 'a:b=c.mp4' ' (expected result ':b') 
+This is used to parse 'a:b.mp4:c' (expected result ':c...' and not ':b...') vs 'a:b=c.mp4' ' (expected result ':b')
 
 \param URL path or URL to inspect
 \param assign_sep value of assignment operand character. If 0, only checks for colon, otherwise chec that no assign sep or colon is present before file extension, if present
@@ -304,14 +304,6 @@ void gf_net_get_ntp(u32 *sec, u32 *frac);
 u64 gf_net_get_ntp_ms();
 
 /*!
-\brief offsets NTP time by a given amount of seconds
-
-Offsets NTP time of the system by a given amount of seconds in the future or the past (default value is 0).
-\param sec seconds to add or remove to the system NTP
- */
-void gf_net_set_ntp_shift(s32 sec);
-
-/*!
 \brief gets NTP time
 
 Gets NTP (Network Time Protocol) timestamp (high 32 bit is seconds, low 32 bit is fraction)
@@ -326,6 +318,16 @@ Gets diff in milliseconds between NTP time and current time
 \return diff in milliseconds with the current time
  */
 s32 gf_net_get_ntp_diff_ms(u64 ntp);
+
+/*!
+
+Adds or remove a given amount of microseconds to an NTP timestamp
+\param ntp NTP timestamp
+\param usec microseconds to add/remove
+\return adjusted NTP timestamp
+ */
+GF_EXPORT
+u64 gf_net_ntp_add_usec(u64 ntp, s32 usec);
 
 
 /*!
@@ -345,6 +347,15 @@ Returns text description of given errno code
 \return its description
  */
 const char *gf_errno_str(int errnoval);
+
+
+/*!
+\brief reloads netcap filters
+
+Reloads netcap filters, closing all attached files and deassociating sockets - this should only be done called when reloading a session
+\return error if any
+ */
+GF_Err gf_net_reload_netcap();
 
 /*! @} */
 
@@ -366,8 +377,8 @@ enum
 	GF_SOCK_REUSE_PORT = 1,
 	/*!Forces IPV6 if available.*/
 	GF_SOCK_FORCE_IPV6 = 1<<1,
-	/*!Does not perfom the actual bind, only keeps address and port.*/
-	GF_SOCK_FAKE_BIND = 1<<2
+	/*! Indicates the socket will be used to send , only used in test modes*/
+	GF_SOCK_IS_SENDER = 1<<2
 };
 
 /*!
@@ -430,7 +441,7 @@ void gf_sk_del(GF_Socket *sock);
 /*!
 \brief reset internal buffer
 
-Forces the internal socket buffer to be reseted (discarded)
+Forces the internal socket buffer to be reseted (discarded), only for UDP socket (tcp must close reopen)
 \param sock the socket object
  */
 void gf_sk_reset(GF_Socket *sock);
@@ -562,7 +573,7 @@ Gets local IP address of a connected socket, typically used for server after an 
 \param buffer destination buffer for IP address. Buffer must be GF_MAX_IP_NAME_LEN long
 \return error if any
  */
-GF_Err gf_sk_get_local_ip(GF_Socket *sock, char *buffer);
+GF_Err gf_sk_get_local_ip(GF_Socket *sock, char buffer[GF_MAX_IP_NAME_LEN]);
 /*!
 \brief get local info
 
@@ -583,6 +594,17 @@ Gets the remote address of a peer. The socket MUST be connected.
 \return error if any
  */
 GF_Err gf_sk_get_remote_address(GF_Socket *sock, char *buffer);
+
+/*!
+\brief get remote address
+
+Gets the remote address and port of a peer. The socket MUST be connected.
+\param sock the socket object
+\param buffer destination buffer for IP address. Buffer must be GF_MAX_IP_NAME_LEN long
+\param port set to the remote port, may be NULL
+\return error if any
+ */
+GF_Err gf_sk_get_remote_address_port(GF_Socket *sock, char buffer[GF_MAX_IP_NAME_LEN], u32 *port);
 
 /*!
 \brief set remote address
@@ -670,6 +692,22 @@ Checks if connection has been closed by remote peer
  */
 GF_Err gf_sk_probe(GF_Socket *sock);
 
+/*!
+Bumps lower part of IP address by the given increment eg X.X.X.Y -> X.X.X.Z with Z=Y+increment
+\param in_ip the input IP v4 or v6 address
+\param increment the increment to apply
+\return the newly computed address or NULL if error - must be freed bu user
+ */
+char *gf_net_bump_ip_address(const char *in_ip, u32 increment);
+
+/*!
+Gets IP associated with an interface
+\param ip_or_name the input interface name or IP v4 or v6 address
+\param ipv4 set t o v4 address - can be NULL but shall be freed by user
+\param ipv6 set t o v6 address - can be NULL but shall be freed by user
+\return GF_TRUE if success
+ */
+Bool gf_net_get_adapter_ip(const char *ip_or_name, char **ipv4, char **ipv6);
 
 /*! socket selection mode*/
 typedef enum
@@ -749,4 +787,3 @@ Bool gf_sk_group_sock_is_set(GF_SockGroup *sg, GF_Socket *sk, GF_SockSelectMode 
 
 
 #endif		/*_GF_NET_H_*/
-
