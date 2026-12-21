@@ -147,6 +147,18 @@ a disconnection now (`gf_filter_renegotiate_output_dst`), so a demultiplexer
 no longer aborts the download the video is still reading. Only
 `src/filter_core/filter_pid.c` and `filter.c` moved, no header.
 
+1.0.10 also compiles the side modules from their Response
+(`WebAssembly.compileStreaming`), all at once while the solver compiles, and
+hands them to the dynamic linker already compiled (`dylink_compiled.js`
+replaces emscripten's `$asyncLoad`): a browser keeps the compiled code of a
+module from one visit to the next only when it was compiled that way, and the
+linker compiled the bytes, so every visit compiled every side module again. A
+response not served as `application/wasm`, a browser without
+`compileStreaming`, or a module over the 8 MB Chrome accepts to instantiate
+synchronously on the main thread is loaded from its bytes, as before. The time
+taken for each module is reported in `message.timings.sideModules`. This is in
+`loader.js` and the JavaScript runtime only: the surface is unchanged.
+
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
 not part of it. They come from the same GPAC headers on both sides as long as
