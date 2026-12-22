@@ -64,7 +64,7 @@ runtime is.
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit fad110570) with
+(`filters/third_parties/gpac`, branch `raw`, commit 444433bcd) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
@@ -194,7 +194,18 @@ which no accessor imports; the signatures of the others are unchanged. The acces
 already built load as they are: upstream moved fields of `GF_Compositor` and gave
 `gf_sm_load_string` a fourth argument, which would have stopped `btplay` and
 `bifsdec`, so the fork keeps the fields where they were and the function as it was,
-the new form being linked as `gf_sm_load_string_len`.
+the new form being linked as `gf_sm_load_string_len`. The parser states kept their layout too (`HEVC_PPS`,
+`GF_AC4SubStream`; the field added to `AV1State` comes last): `isobmff` gives its
+`HEVCState` to the solver, which read the SEI at the wrong place and altered the
+pictures of an HEVC stream in MPEG-TS.
+
+It also resumes a download that was cut or went silent halfway. When the server gave
+the length, the rest is asked with a `Range` request, or the file is read again if the
+server ignores it. Without a length - Chrome sometimes never delivers the end of a large
+file sent that way - the file is asked again after three seconds of silence, and only
+continued if the end of what was received is the same: a live stream keeps its
+connection. After five attempts without an answer the session ends with an error instead
+of waiting for ever.
 
 From 1.0.13, what a page may set on a filter reaches it. A filter
 declares it twice: in its `GF_FilterArgs`, and in the member `arguments` of its
