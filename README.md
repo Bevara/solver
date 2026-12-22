@@ -64,7 +64,7 @@ runtime is.
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit 9bb60bb5a) with
+(`filters/third_parties/gpac`, branch `raw`, commit 564c2694d) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
@@ -195,6 +195,14 @@ already built load as they are: upstream moved fields of `GF_Compositor` and gav
 `gf_sm_load_string` a fourth argument, which would have stopped `btplay` and
 `bifsdec`, so the fork keeps the fields where they were and the function as it was,
 the new form being linked as `gf_sm_load_string_len`.
+
+It also resumes a download that was cut or went silent halfway. When the server gave
+the length, the rest is asked with a `Range` request, or the file is read again if the
+server ignores it. Without a length - Chrome sometimes never delivers the end of a large
+file sent that way - the file is asked again after three seconds of silence, and only
+continued if the end of what was received is the same: a live stream keeps its
+connection. After five attempts without an answer the session ends with an error instead
+of waiting for ever.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are

@@ -373,6 +373,8 @@ static Bool em_fetch_in_flight(void)
 		let active = false;
 		let bytes = 0;
 		for (const f of Module._fetchers) {
+			// asking the server for the rest of a file that went silent: not idle
+			if (f._resuming && f._state === 0) return -2;
 			if (f._state !== 3 && f._state !== 4) active = true;
 			bytes += (f._bytes || 0);
 		}
@@ -380,7 +382,7 @@ static Bool em_fetch_in_flight(void)
 	});
 	if (bytes < 0) {
 		em_fetch_idle_start = 0;
-		return GF_FALSE;
+		return (bytes == -2) ? GF_TRUE : GF_FALSE;
 	}
 	u32 now = gf_sys_clock();
 	if (!em_fetch_idle_start || (bytes != em_fetch_idle_bytes)) {
