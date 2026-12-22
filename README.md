@@ -64,7 +64,7 @@ runtime is.
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit 564c2694d) with
+(`filters/third_parties/gpac`, branch `raw`, commit a23e96cb2) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
@@ -194,7 +194,10 @@ which no accessor imports; the signatures of the others are unchanged. The acces
 already built load as they are: upstream moved fields of `GF_Compositor` and gave
 `gf_sm_load_string` a fourth argument, which would have stopped `btplay` and
 `bifsdec`, so the fork keeps the fields where they were and the function as it was,
-the new form being linked as `gf_sm_load_string_len`.
+the new form being linked as `gf_sm_load_string_len`. The parser states kept their layout too (`HEVC_PPS`,
+`GF_AC4SubStream`; the field added to `AV1State` comes last): `isobmff` gives its
+`HEVCState` to the solver, which read the SEI at the wrong place and altered the
+pictures of an HEVC stream in MPEG-TS.
 
 It also resumes a download that was cut or went silent halfway. When the server gave
 the length, the rest is asked with a `Range` request, or the file is read again if the
