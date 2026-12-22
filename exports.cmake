@@ -1274,6 +1274,28 @@ SET(SIDE_MODULES
     '_wcslen'
     '_wmemchr'
     '_write'
+    # used by published modules, and missing from 1.0.14: an MP4 with 3GPP text (mov_text) stopped the session
+    '_gf_bs_is_align'
+    '_gf_bs_log_idx'
+    '_gf_bs_mark_overflow'
+    '_gf_isom_get_ttxt_esd'
+    '_gf_isom_rewrite_text_sample'
+    '_gf_isom_text_get_encoded_tx3g'
+    '_gf_m2ts_mux_table_update'
+    '_gf_odf_New_ElemMask'
+    '_gf_odf_create_descriptor'
+    '_gf_odf_delete_descriptor'
+    '_gf_odf_read_descriptor'
+    '_gf_odf_tx3g_write'
+    '_gf_sha1_finish'
+    '_gf_sha1_starts'
+    '_gf_sha1_update'
+    '_gpp_read_box'
+    '_gpp_read_rgba'
+    '_gpp_read_style'
+    '_rfc_6381_get_codec_uncv'
+    '_scte35_dump_xml'
+    '_scte35dec_get_timing'
 )
 
 SET(EXTERNAL_FN
