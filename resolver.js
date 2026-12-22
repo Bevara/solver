@@ -27,7 +27,7 @@ var bevaraResolver = (() => {
   const fourcc = (s) => ((s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCodeAt(2) << 8) | s.charCodeAt(3)) >>> 0;
   const LOCAL_NAMES = {
     DV_CODEC_VIDEO: fourcc("dvsd"), DV_CODEC_AUDIO: fourcc("dvau"), MPEG2V_RAW_ES: fourcc("M2V "),
-    GF_HLS_SAMPLE_AES_SCHEME: fourcc("saes"),
+    GF_HLS_SAMPLE_AES_SCHEME: fourcc("saes"), GF_PIXEL_GREY16: fourcc("GR16"),
     ISOM_FILE_EXT: "mp4|mpg4|m4a|m4i|3gp|3gpp|3g2|3gp2|iso|ismv|m4s|heif|heic|iff|avci|avif|mj2|mov|qt|cmfv|cmfa|cmft",
     ISOM_FILE_MIME: "video/mp4|audio/mp4|application/mp4|video/3gpp|audio/3gpp|video/3gp2|audio/3gp2|video/iso.segment|audio/iso.segment|image/heif|image/heic|image/avci|video/jp2|video/quicktime",
     DASHIN_FILE_EXT: "mpd|m3u8|3gm|ism",
@@ -297,7 +297,20 @@ var bevaraResolver = (() => {
       return null;
     }
 
-    return { search: search, candidates: candidates, prepare: prepare, accepts: accepts };
+    /* The filters that take the pid as it is and give what its destination asks
+     * of it, `pid.convert`: 16-bit grey to RGB, RGB to YUV... Only those that
+     * say so of each property. The first is the best. */
+    function converters(pid, filters) {
+      const props = propsOf(pid);
+      const type = props.get(TYPE);
+      const cost = (f) => [f.priority, f.declared ? 0 : 1, f.module.brSize || f.module.size || 0];
+      return filters.filter((f) => f.nodes.some((n) => pid.convert.every(([prop, value]) => {
+        const i = n.input.get(prop), o = n.output.get(prop), t = n.output.get(TYPE);
+        return i && i.yes.some((v) => equal(v, props.get(prop))) && o && o.yes.some((v) => equal(v, value)) && (!t || t.yes.includes(type));
+      }) && accepts({ bundles: [n.bundle] }, props, pid.extTrusted))).sort((a, b) => compare(cost(a), cost(b)));
+    }
+
+    return { search: search, candidates: candidates, prepare: prepare, accepts: accepts, converters: converters };
   }
 
   /* Whether the page lets a module be used. A module whose codec requires a
@@ -388,6 +401,40 @@ var bevaraResolver = (() => {
       return name ? name.slice(10).toLowerCase() : null;
     }
 
+    /* The pid is connected, but not in a format its destination takes. */
+    async function convert(pid, done, refused, all) {
+      const what = 'nothing converts "' + pid.name + '" from ' + pid.from + " for " + pid.dests.map((d) => d.name).join(" or ");
+      const before = nbLinked;
+      const known = engine.converters(pid, all).filter((f) => !refused.has(f.name));
+      const reasons = known.filter((f) => !allowed(f.module, options.patents)).map((f) => f.module.name + ' requires a patent licence: patents="any" allows it');
+      for (const f of known.filter((f) => allowed(f.module, options.patents))) {
+        if (host.gone()) return true;
+        let loaded;
+        try {
+          loaded = await load(f.module);
+        } catch (e) {
+          reasons.push(f.module.name + " cannot be used: " + (e && e.message || e));
+          continue;
+        }
+        if (host.gone()) return true;
+        for (const name of new Set([f.name, ...loaded.filters])) {
+          const code = host.answer(pid.request, name);
+          if (code == host.NOT_FOUND) return true;
+          if (code != 0) continue;
+          Object.assign(done, loaded, { module: f.module.name, version: f.module.version, patents: f.module.patents && f.module.patents.status, filter: name });
+          host.log(pid.from + " -> " + name + " (" + f.module.name + ") to convert for " + pid.dests.map((d) => d.name).join(", ") + ", " + Math.round(performance.now() - done.start) + " ms");
+          return true;
+        }
+      }
+      if (nbLinked > before && !known.length) {
+        done.again = true;      // brought by the request of another pid
+        host.answer(pid.request, "*");
+        return true;
+      }
+      done.error = what + " in " + indexURL + (reasons.length ? " (" + reasons.join("; ") + ")" : "");
+      return false;
+    }
+
     async function resolve(pid) {
       const before = nbLinked;
       const done = { pid: pid.name, type: typeOf(pid), from: pid.from, filter: null, start: performance.now() };
@@ -399,6 +446,14 @@ var bevaraResolver = (() => {
       const what = 'nothing takes "' + pid.name + '" from ' + pid.from + " to " + (pid.dests.map((d) => d.name).join(" or ") || "an output");
       try {
         const all = await getCatalog();
+        if (pid.convert) {
+          done.convert = true;
+          if (!host.gone() && !await convert(pid, done, refused, all)) {
+            host.log(done.error);
+            if (!host.gone()) host.answer(pid.request, "");
+          }
+          return;
+        }
         /* a filter registered since the pid was described is loaded again for
          * nothing: load() knows the modules, not GPAC's description */
         const local = new Set(pid.filters.map((f) => f.name));

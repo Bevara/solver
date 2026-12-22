@@ -207,6 +207,13 @@
 
     let module = null;
 
+    /* What a new session on the same source uses again, when the page asks for
+     * another item of the file ("again" in the message): the URL of the
+     * source, its name in the file system and its bytes, which the file system
+     * uses as they are, without a copy; the side modules, compiled, what they
+     * declare, and the solver, compiled. */
+    let kept = null;
+
     let statusElement = null;
     let graphElement = null;
     let reportElement = null;
@@ -259,6 +266,70 @@
       } catch (e) { return { error: String(e) }; }
     }
 
+    /* What the page may set on the filters of a side module: the member
+     * "arguments" of its manifest, which the build puts in the module as a
+     * custom section (filters.cmake). A module without it takes none. */
+    function declaredArguments(compiled) {
+      try {
+        return WebAssembly.Module.customSections(compiled, "bevara.arguments")
+          .map(section => JSON.parse(new TextDecoder().decode(section)));
+      } catch (e) {
+        return [];
+      }
+    }
+
+    /* The value of an argument as GPAC is to read it, or null if it is not one
+     * the module declares. It is written again from what was understood, a
+     * number or one of the words of a list, and never copied from the page:
+     * GPAC splits its options on ':', '@' and '='. */
+    function argumentValue(rule, asked) {
+      const text = String(asked).trim();
+      const n = Number(text);
+      const inRange = !(rule.min !== undefined && n < rule.min) && !(rule.max !== undefined && n > rule.max);
+      switch (rule.type) {
+        case "uint": return /^\d{1,10}$/.test(text) && n <= 0xFFFFFFFF && inRange ? String(n) : null;
+        case "int": return /^-?\d{1,10}$/.test(text) && Math.abs(n) <= 0x7FFFFFFF && inRange ? String(n) : null;
+        case "number": return text && isFinite(n) && inRange ? String(n) : null;
+        case "enum": return (rule.values || []).includes(text) && /^[\w.-]+$/.test(text) ? text : null;
+      }
+      return null;
+    }
+
+    /* The options of GPAC for the arguments the page asks for. Written
+     * --<filter>@<name>=<value>, one reaches the filters of that name only,
+     * whenever they are created, and nothing in the source or in the graph
+     * changes. refused: those no module declares, or not with that value. */
+    function filterArguments(asked, declared) {
+      const options = [], taken = {}, refused = {};
+      const has = (object, name) => Object.prototype.hasOwnProperty.call(object, name);
+      for (const name of Object.keys(asked || {})) {
+        for (const module of declared) {
+          if (!/^\w+$/.test(name) || !has(module, name)) continue;
+          const value = argumentValue(module[name], asked[name]);
+          if (value === null) {
+            refused[name] = "value";
+            continue;
+          }
+          for (const filter of module[name].filters || []) {
+            if (/^\w+$/.test(filter)) options.push("--" + filter + "@" + name + "=" + value);
+          }
+          taken[name] = value;
+        }
+        if (!has(taken, name) && !has(refused, name)) refused[name] = "unknown";
+      }
+      return { options: options, taken: taken, refused: refused };
+    }
+
+    /* A module compiled from its Response if it can be, from its bytes if not. */
+    function compileURL(url, options = { credentials: "same-origin" }) {   // as the linker fetches
+      return (WebAssembly.compileStreaming ? WebAssembly.compileStreaming(fetch(url, options)) : Promise.reject())
+        .then(compiled => ({ compiled: compiled, streamed: true }), () =>
+          fetch(url, options)
+            .then(response => response.ok ? response.arrayBuffer() : Promise.reject(new Error("HTTP " + response.status)))
+            .then(bytes => WebAssembly.compile(bytes))
+            .then(compiled => ({ compiled: compiled, streamed: false })));
+    }
+
     /* A side module, compiled from its Response. The dynamic linker fetches
      * the bytes and compiles them with WebAssembly.instantiate(bytes), but a
      * browser keeps the compiled code of a module from one visit to the next
@@ -280,26 +351,17 @@
      * side module always imports its memory. Such a module is left to the
      * linker, which loads it from its bytes as before.
      *
-     * Each module handed over is recorded in `record`. */
-    function compileSideModule(url, record) {
-      return compileFrom(url, { credentials: "same-origin" }, record)   // as the linker fetches
-        .then(compiled => instantiable(compiled) ? compiled : null, () => null);
-    }
-
-    function compileFrom(url, options, record) {
+     * Each module handed over is recorded in `record`, and what it declares
+     * goes to `declared`. */
+    function compileSideModule(url, record, declared) {
       const start = performance.now();
-      let streamed = true;
-      return (WebAssembly.compileStreaming ? WebAssembly.compileStreaming(fetch(url, options)) : Promise.reject())
-        .catch(() => {
-          streamed = false;
-          return fetch(url, options)
-            .then(response => response.ok ? response.arrayBuffer() : Promise.reject(new Error("HTTP " + response.status)))
-            .then(bytes => WebAssembly.compile(bytes));
-        })
-        .then(compiled => {
+      return compileURL(url)
+        .then(({ compiled, streamed }) => {
+          declared.push(...declaredArguments(compiled));
+          if (!instantiable(compiled)) return null;
           record.push({ url: url, ms: performance.now() - start, streamed: streamed });
           return compiled;
-        });
+        }, () => null);
     }
 
     function instantiable(compiled) {
@@ -324,7 +386,9 @@
        * performance.now() est relatif a l'origine temporelle du contexte (page
        * ou worker) : timeOrigin permet de recaler sur celle de la page. */
       const timings = { timeOrigin: performance.timeOrigin, init: performance.now(), sideModules: [] };
-      const params = m.data.module ? m.data.module : {};
+      /* a copy: emscripten makes the instance of the object it is given, and
+       * the page may send the same message again */
+      const params = { ...m.data.module };
       let args = [];
 
       params["locateFile"] = function (path, scriptDirectory) {
@@ -479,7 +543,8 @@
         timings.memDone = memSnapshot(module);
         const message = {
           "exit_code": code,
-          "timings": timings
+          "timings": timings,
+          "arguments": { taken: chosen.taken, refused: chosen.refused }
         };
 
         if (segTimer) {
@@ -511,6 +576,15 @@
         /* What the file says of itself (metadata.cpp), null if no filter
          * reads it. A solver before this one leaves the member out. */
         message["metadata"] = JSON.parse(module.ccall('get_metadata', 'string', [], []));
+        stopWatching();
+        /* not the item asked for */
+        if (isRefused(true)) {
+          message["exit_code"] = 1;
+          message["blob"] = message["metadata"] = null;
+        }
+        /* nothing to show: the last instance answers for what still is */
+        if (previous && !message["blob"]) module = previous;
+        previous = null;
 
         /* A pid nothing could be found for does not stop the others, and a
          * session that wrote nothing ends without an error of its own. */
@@ -550,41 +624,120 @@
        * the test is whether this one still turns afterwards. Twice: a filter
        * may hold the thread for seconds, and the timer then fires before the
        * loop has had its turn. */
+      let stopWatching = () => { };
       if (m.data.metadata) {
         const scope = ENVIRONMENT_IS_WORKER ? self : window;
         const onError = (e) => {
-          if (metadataTold) {
-            scope.removeEventListener("error", onError);
-            return;
-          }
           if (timings.mainStart === undefined) return;
           const turns = module._session_turns();
           const check = (again) => {
-            if (module._session_turns() != turns) return;
-            if (again) setTimeout(check, 500, false);
-            else tellMetadata(undefined, "the session crashed" + (e.error && e.error.message ? ": " + e.error.message : " on an exception"));
+            if (timings.done !== undefined || module._session_turns() != turns) return;
+            if (again) {
+              setTimeout(check, 500, false);
+              return;
+            }
+            const reason = "the session crashed" + (e.error && e.error.message ? ": " + e.error.message : " on an exception");
+            stopWatching();
+            /* what waits for the end of the session waits for nothing */
+            if (ENVIRONMENT_IS_WORKER) postMessage({ crashed: reason });
+            else if (m.data.onCrash) m.data.onCrash(reason);
+            tellMetadata(undefined, reason);
+            if (previous) module = previous;
+            previous = null;
           };
           setTimeout(check, 1000, true);
         };
         scope.addEventListener("error", onError);
+        /* the listener holds the instance, memory included */
+        stopWatching = () => scope.removeEventListener("error", onError);
       }
 
       /* All the side modules start downloading and compiling now, while the
        * solver compiles, where the linker would fetch and compile them one
        * after the other once the solver is instantiated (see
        * compileSideModule). Keyed by the URL the linker asks for. */
-      const compiledSideModules = {};
-      for (const lib of params.dynamicLibraries || []) {
-        const url = params.locateFile(lib, "");
-        if (!compiledSideModules[url]) compiledSideModules[url] = compileSideModule(url, timings.sideModules);
+      /* Released as soon as it is of no more use: the functions of an instance
+       * hold what is declared here, and each instance would hold the one before
+       * it, until the browser has no address space left for another. */
+      let previous = m.data.again && kept && kept.src === m.data.src ? module : null;
+      if (previous) timings.again = true;
+      if (!previous) {
+        kept = { src: m.data.src, name: null, data: null, sideModules: {}, declared: [], found: [], solver: null };
+        for (const lib of params.dynamicLibraries || []) {
+          const url = params.locateFile(lib, "");
+          if (!kept.sideModules[url]) kept.sideModules[url] = compileSideModule(url, timings.sideModules, kept.declared);
+        }
       }
-      params["compiledSideModules"] = compiledSideModules;
+      /* those the last session found (defer) are linked at once this time */
+      else if (kept.found.length) params.dynamicLibraries = [...new Set([...(params.dynamicLibraries || []), ...kept.found])];
+      const store = kept;
+      params["compiledSideModules"] = store.sideModules;
+
+      /* The arguments for the filters. One that no module takes ends the
+       * session here, before anything is read: the page asked for something
+       * else than what it would be shown. With argumentsOptional, the session
+       * goes on without it. */
+      if (m.data.arguments) await Promise.all(Object.values(kept.sideModules));
+      const chosen = filterArguments(m.data.arguments, kept.declared);
+      /* defer: the module that takes an argument may still have to be found.
+       * One that none declared is refused at the end of the session. */
+      const isRefused = (ended) => !m.data.argumentsOptional
+        && Object.values(chosen.refused).some(why => ended || !m.data.defer || why != "unknown");
+      if (isRefused(false)) {
+        const message = {
+          "exit_code": 1, "blob": null, "metadata": null, "timings": timings,
+          "arguments": { taken: chosen.taken, refused: chosen.refused }
+        };
+        if (ENVIRONMENT_IS_WORKER) {
+          postMessage(message);
+          return;
+        }
+        return message;
+      }
+
+      /* Again: the solver is compiled once more at the first of these
+       * sessions - emscripten keeps the module it compiled to itself - then
+       * kept too. Should it not compile, emscripten loads it as usual. */
+      let notInstantiated = null;
+      if (previous) {
+        if (!kept.solver) kept.solver = compileURL(m.data.wasmBinaryFile).then(r => r.compiled, () => null);
+        const solver = await kept.solver;
+        if (solver) {
+          notInstantiated = new Promise((resolve, reject) => {
+            params["instantiateWasm"] = (imports, receive) => {
+              WebAssembly.instantiate(solver, imports).then(instance => receive(instance, solver)).catch(reject);
+              return {};
+            };
+          });
+        }
+      }
 
       /* defer: { index, patents } - the page names no module, or not all of
        * them: those the file needs are looked for in a catalog, as the session
        * finds out what the file holds (see resolver.js and defer.c). */
       let resolver = null;
       const resolved = [];
+      /* GPAC reads its options where the loader wrote them, each time it
+       * creates a filter, but takes their number once: places are kept for the
+       * arguments of the modules to come. "bevara" is the name of no filter. */
+      const PLACES = 8;
+      const places = [];
+      function chooseMore(declared) {
+        const more = filterArguments(m.data.arguments, declared);
+        for (const name of Object.keys(more.taken)) {
+          chosen.taken[name] = more.taken[name];
+          delete chosen.refused[name];
+        }
+        for (const name of Object.keys(more.refused)) {
+          if (more.refused[name] == "value" && !(name in chosen.taken)) chosen.refused[name] = "value";
+        }
+        for (const option of more.options) {
+          if (chosen.options.includes(option)) continue;
+          if (!places.length) throw new Error("no place left for the option " + option);
+          chosen.options.push(option);
+          module.setValue(places.shift(), module.stringToPtr(option), "i32");
+        }
+      }
       let ended = false;
       if (m.data.defer) {
         const DOWNLOAD_TIMEOUT_MS = 120000;
@@ -608,19 +761,24 @@
           /* Everything that may refuse the module is done here, before it is
            * linked; what is returned links it. */
           prepare: async (url, integrity) => {
-            const record = [];
+            const asked = performance.now();
             const options = { credentials: "same-origin" };
             if (integrity) options.integrity = integrity;
-            const compiled = await compileFrom(url, limited(options), record);
+            const compiled = (await compileURL(url, limited(options))).compiled;
+            const compileMs = performance.now() - asked;
             const missing = module.missingSymbols(compiled);
             if (missing.required.length) throw new Error("it needs symbols @MODULE@ does not export: " + missing.required.slice(0, 10).join(", "));
-            if (instantiable(compiled)) compiledSideModules[params.locateFile(url, "")] = Promise.resolve(compiled);
+            if (instantiable(compiled)) store.sideModules[params.locateFile(url, "")] = Promise.resolve(compiled);
             return async () => {
               if (ended || destroyed) throw new Error("the session is over");
               const start = performance.now();
               await module.linkSideModule(url);
               const filters = module.ccall('defer_register', 'string', [], []).split(",").filter(Boolean);
-              const result = { url: url, filters: filters, compileMs: record[0].ms, linkMs: performance.now() - start };
+              const declared = declaredArguments(compiled);
+              chooseMore(declared);
+              store.declared.push(...declared);
+              store.found.push(url);
+              const result = { url: url, filters: filters, compileMs: compileMs, linkMs: performance.now() - start };
               if (missing.functions.length) result.missingFunctions = missing.functions;
               return result;
             };
@@ -635,7 +793,8 @@
       };
 
       try {
-        module = await gpacFactory(params);
+        const starting = gpacFactory(params);
+        module = await (notInstantiated ? Promise.race([starting, notInstantiated]) : starting);
         timings.moduleReady = performance.now();
         /* Empreinte memoire une fois les side modules lies : taille de la
          * memoire lineaire, position du tas (sbrk : tout ce que dlopen et
@@ -643,6 +802,8 @@
          * releve est refait a la fin de session (memDone). */
         timings.mem = memSnapshot(module);
       } catch (e) {
+        module = previous;
+        previous = null;
         console.log(e);
         if (ENVIRONMENT_IS_WORKER) {
           /* The missing symbols travel as data too, when the error carries
@@ -729,14 +890,23 @@
        * reseau, sa duree reflete le decodage seul (timings.preloadMs = temps
        * de telechargement, hors mainStart..done). */
       let src = m.data.src;
-      if (m.data.src && m.data.preload && !m.data.interactive && !m.data.vr) {
+      if (previous && kept.data) {
+        src = kept.name;
+        FS.writeFile(src, kept.data, { canOwn: true });
+        registerFilter("fin", "_fin_register");
+      } else if (m.data.src && (m.data.preload || previous) && !m.data.interactive && !m.data.vr) {
         const t = performance.now();
         try {
-          const response = await fetch(m.data.src);
+          /* Again, after a session that read the source through httpin and
+           * kept none of it: from the browser's cache if it is there, however
+           * old, for it is what the page shows. */
+          const response = await fetch(m.data.src, previous ? { cache: "force-cache" } : {});
           if (!response.ok) throw new Error("HTTP " + response.status);
           const data = await response.arrayBuffer();
           src = "/preload_" + decodeURIComponent(m.data.src.split('/').pop().split('?')[0]).replace(/[^A-Za-z0-9._-]/g, '_');
-          FS.writeFile(src, new Uint8Array(data));
+          kept.data = new Uint8Array(data);
+          FS.writeFile(src, kept.data, { canOwn: true });
+          kept.name = src;
           timings.preloadMs = performance.now() - t;
           timings.preloadBytes = data.byteLength;
           registerFilter("fin", "_fin_register");
@@ -924,11 +1094,15 @@
         /* metadataOnly: the usual session, stopped at the metadata - the filter
          * that reads the file gives them before any decoder runs */
         if (m.data.metadata) module._watch_metadata(m.data.metadataOnly ? 1 : 0);
+        args.push(...chosen.options);
+        const firstPlace = args.length + 1;    // "gpac" comes first
+        if (resolver) for (const name of Object.keys(m.data.arguments || {})) args.push(...Array(PLACES).fill("--bevara@" + name));
 
         GPAC.stack = module.stackSave();
         args.unshift("gpac");
         var argc = args.length;
         var argv = module.stringsToPtr(args);
+        for (let i = firstPlace; resolver && i < argc; i++) places.push(argv + module["SIZE_I32"] * i);
 
         //const gpac_em_sig_handler = module.cwrap('gpac_em_sig_handler', null, ['number']);
         //gpac_em_sig_handler(4);

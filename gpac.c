@@ -224,6 +224,8 @@ static int gpac_exit_fun(int code)
 	u32 i;
 	if (code>=0) {
 		for (i=1; i<gf_sys_get_argc(); i++) {
+			/* a place the loader kept for the argument of a module to come */
+			if (!strncmp(gf_sys_get_arg(i), "--bevara@", 9)) continue;
 			if (!gf_sys_is_arg_used(i)) {
 				GF_LOG(GF_LOG_ERROR, GF_LOG_APP, ("Warning: argument %s set but not used\n", gf_sys_get_arg(i) ));
 			}

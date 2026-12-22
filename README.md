@@ -196,6 +196,19 @@ already built load as they are: upstream moved fields of `GF_Compositor` and gav
 `bifsdec`, so the fork keeps the fields where they were and the function as it was,
 the new form being linked as `gf_sm_load_string_len`.
 
+From 1.0.13, what a page may set on a filter reaches it. A filter
+declares it twice: in its `GF_FilterArgs`, and in the member `arguments` of its
+manifest, which the build puts in the module as a custom section, `bevara.arguments`
+(`filters.cmake`). A message with `arguments: { item: 3 }` is checked by the loader
+against what the modules of the page declare, and becomes `--dcmdmx@item=3`, an
+option that only that filter reads. A name no module declares, or a value out of its
+type or range, is not passed on: the session does not start, unless the message has
+`argumentsOptional: true`. The final message tells what was done, as `arguments: {
+taken, refused }` (a solver before this one leaves it out). `again: true`, on the
+same handler and source, starts a new session on the bytes and the compiled modules
+of the last one, for another item of the file. Filters built for an earlier 1.0.x
+load unchanged; the surface is the same.
+
 1.0.14 can look for its filters while it runs. When the page gives it a catalog
 (`defer: { index, patents, needs }`, what the universal tags send for a `registry`
 without `with`), a stream no filter takes is kept waiting instead of dropped:
