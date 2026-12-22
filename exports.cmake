@@ -1039,6 +1039,7 @@ SET(SIDE_MODULES
     '_gf_sm_load_init'
     '_gf_sm_load_run'
     '_gf_sm_load_string'
+    '_gf_sm_load_string_len'
     '_gf_sm_new'
     '_gf_strdup'
     '_gf_stream_type_name'

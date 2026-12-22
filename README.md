@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.11.js and mm_solver_1.0.11.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.12.js and mm_solver_1.0.12.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,23 +48,23 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.11"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.12"`.
 
 ```bash
-source <emsdk 7.0.0>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.11.js and .wasm, signs, uploads
+source <emsdk 7.0.5>/emsdk_env.sh      # third_parties/emsdk_vers.txt
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.12.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.11` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.12` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit 8c007bf41) with
+(`filters/third_parties/gpac`, branch `raw`, commit 9bb60bb5a) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
@@ -187,6 +187,14 @@ message (`null` if no filter gives any), or as soon as they are set to a page th
 asks with `metadata: true`; `metadataOnly: true` stops the session there.
 `get_properties(["pids"])` describes the output pids of every filter with all their
 properties. Filters built for an earlier 1.0.x load unchanged.
+
+1.0.12 brings GPAC to its upstream of 2026-12-12 (ABI 19.2) and is built with
+Emscripten 7.0.5. Five exports are added and one is gone, `gf_net_set_ntp_shift`,
+which no accessor imports; the signatures of the others are unchanged. The accessors
+already built load as they are: upstream moved fields of `GF_Compositor` and gave
+`gf_sm_load_string` a fourth argument, which would have stopped `btplay` and
+`bifsdec`, so the fork keeps the fields where they were and the function as it was,
+the new form being linked as `gf_sm_load_string_len`.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
