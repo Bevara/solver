@@ -6,3 +6,5 @@ typedef struct {
 } BuiltinReg;
 
 void gf_filter_auto_register(const char *name, filter_reg_fun fun);
+
+u32 gf_fs_reg_new(GF_FilterSession *fsess);

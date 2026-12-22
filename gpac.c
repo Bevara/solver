@@ -90,6 +90,8 @@ GF_Filter *dst;
 //metadata.cpp: what the filters found in the file
 const char *get_metadata(void);
 void check_metadata(void);
+//defer.c
+void setup_defer(void);
 
 #ifdef GPAC_CONFIG_EMSCRIPTEN
 static Bool has_console;
@@ -1221,6 +1223,7 @@ restart:
 	if (!session) {
 		gpac_exit(1);
 	}
+	setup_defer();
 	if (override_seps) gf_fs_set_separators(session, separator_set);
 	if (load_test_filters) gf_fs_register_test_filters(session);
 

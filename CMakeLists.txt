@@ -15,7 +15,7 @@ endif()
 
 # Pages name the solver with its whole version, using="mm_solver_<x.y.z>": keep it
 # equal to "version" in mm_solver.json.
-set(VERSION "1.0.12")
+set(VERSION "1.0.14")
 set(MODULE mm_solver_${VERSION})
 # The parent CMakeLists depends on this target by name; exporting it keeps the
 # two from drifting apart when VERSION is bumped (they had: the root still
@@ -44,6 +44,7 @@ include(exports.cmake)
 SET(SOLVER_SRC
   event.c
   filter_register.c
+  defer.c
   properties.cpp
   metadata.cpp
   stats.c
@@ -55,7 +56,7 @@ SET(SOLVER_SRC
 SET(EXTERNAL_RUNTIME
   # wasmMemory, wasmTable, HEAPU32 : mesure de l'empreinte memoire des side
   # modules par le chargeur (loader.js, timings.mem)
-  "['stringToUTF8','UTF8ToString','stackAlloc','addFunction','allocateUTF8OnStack','stackSave','getTempRet0','setTempRet0','FS','cwrap','ccall','setValue','lengthBytesUTF8','HEAPU8','HEAPU32','wasmMemory','wasmTable']"
+  "['stringToUTF8','UTF8ToString','stackAlloc','addFunction','allocateUTF8OnStack','stackSave','getTempRet0','setTempRet0','FS','cwrap','ccall','setValue','lengthBytesUTF8','HEAPU8','HEAPU32','wasmMemory','wasmTable','linkSideModule','missingSymbols']"
 )
 
 add_executable(mm_solver_${VERSION} ${SOLVER_SRC})
@@ -69,7 +70,7 @@ SET(JS_RUNTIME
 set_target_properties( ${MODULE}
                             PROPERTIES
                                 #LINK_FLAGS "${USE_FLAGS} -s FETCH -s USE_ZLIB=1 -s USE_SDL=2 -s USE_FREETYPE=1 -s MAIN_MODULE=2 -s TOTAL_MEMORY=128MB --no-entry -s MODULARIZE=1 -s --extern-post-js=${JS_RUNTIME} EXPORTED_RUNTIME_METHODS=${EXTERNAL_RUNTIME} -s EXPORTED_FUNCTIONS=${EXTERNAL_FN} -s ERROR_ON_UNDEFINED_SYMBOLS=0"
-                                LINK_FLAGS "${USE_FLAGS} --js-library=${CMAKE_CURRENT_SOURCE_DIR}/dylink_report.js --js-library=${CMAKE_CURRENT_SOURCE_DIR}/dylink_compiled.js -sALLOW_MEMORY_GROWTH -sMAIN_MODULE=2 -sEXPORT_NAME=libgpac -sUSE_ZLIB=1 -sUSE_SDL=2 -sUSE_FREETYPE=1 -sTOTAL_MEMORY=128MB -sSTACK_SIZE=5MB --no-entry -sMODULARIZE=1 -sEXPORTED_FUNCTIONS=[${EXPORTED_FUNCTIONS}] --extern-post-js=${JS_RUNTIME} -sEXPORTED_RUNTIME_METHODS=${EXTERNAL_RUNTIME} -sERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--export=getTempRet0 -Wl,--export=setTempRet0 -Wl,--export=sched_yield -Wl,--export=exit -Wl,--export=__cxa_begin_catch -Wl,--export=__cxa_find_matching_catch_2 -Wl,--export=__cxa_find_matching_catch_3 -Wl,--export=__cxa_throw -Wl,--export=__resumeException -Wl,--export=_Znam -Wl,--export=_ZdaPv -Wl,--export=__cxa_atexit"
+                                LINK_FLAGS "${USE_FLAGS} --js-library=${CMAKE_CURRENT_SOURCE_DIR}/dylink_report.js --js-library=${CMAKE_CURRENT_SOURCE_DIR}/dylink_compiled.js --js-library=${CMAKE_CURRENT_SOURCE_DIR}/dylink_defer.js -sALLOW_MEMORY_GROWTH -sMAIN_MODULE=2 -sEXPORT_NAME=libgpac -sUSE_ZLIB=1 -sUSE_SDL=2 -sUSE_FREETYPE=1 -sTOTAL_MEMORY=128MB -sSTACK_SIZE=5MB --no-entry -sMODULARIZE=1 -sEXPORTED_FUNCTIONS=[${EXPORTED_FUNCTIONS}] --extern-post-js=${CMAKE_CURRENT_SOURCE_DIR}/resolver.js --extern-post-js=${JS_RUNTIME} -sEXPORTED_RUNTIME_METHODS=${EXTERNAL_RUNTIME} -sERROR_ON_UNDEFINED_SYMBOLS=0 -Wl,--export=getTempRet0 -Wl,--export=setTempRet0 -Wl,--export=sched_yield -Wl,--export=exit -Wl,--export=__cxa_begin_catch -Wl,--export=__cxa_find_matching_catch_2 -Wl,--export=__cxa_find_matching_catch_3 -Wl,--export=__cxa_throw -Wl,--export=__resumeException -Wl,--export=_Znam -Wl,--export=_ZdaPv -Wl,--export=__cxa_atexit"
                                 )
 
 
@@ -81,7 +82,9 @@ set_target_properties( ${MODULE}
 set_property(TARGET ${MODULE} APPEND PROPERTY LINK_DEPENDS
   ${CMAKE_CURRENT_BINARY_DIR}/loader.js
   ${CMAKE_CURRENT_SOURCE_DIR}/dylink_report.js
-  ${CMAKE_CURRENT_SOURCE_DIR}/dylink_compiled.js)
+  ${CMAKE_CURRENT_SOURCE_DIR}/dylink_compiled.js
+  ${CMAKE_CURRENT_SOURCE_DIR}/dylink_defer.js
+  ${CMAKE_CURRENT_SOURCE_DIR}/resolver.js)
 target_link_libraries(${MODULE}
   ${CMAKE_CURRENT_SOURCE_DIR}/lib/libgpac_static.a
 )

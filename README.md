@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.12.js and mm_solver_1.0.12.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.14.js and mm_solver_1.0.14.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,23 +48,23 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.12"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.14"`.
 
 ```bash
 source <emsdk 7.0.5>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.12.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.14.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.12` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.14` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
 
 The static GPAC library is prebuilt and checked in. It no longer has unknown
 provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit 9bb60bb5a) with
+(`filters/third_parties/gpac`, branch `raw`, commit fad110570) with
 
 ```bash
 emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
@@ -195,6 +195,16 @@ already built load as they are: upstream moved fields of `GF_Compositor` and gav
 `gf_sm_load_string` a fourth argument, which would have stopped `btplay` and
 `bifsdec`, so the fork keeps the fields where they were and the function as it was,
 the new form being linked as `gf_sm_load_string_len`.
+
+1.0.14 can look for its filters while it runs. When the page gives it a catalog
+(`defer: { index, patents, needs }`, what the universal tags send for a `registry`
+without `with`), a stream no filter takes is kept waiting instead of dropped:
+`resolver.js` looks in the catalog for a chain to the output, its first module is
+fetched, checked against the digest of the catalog and linked into the running
+session, and the search goes on with what that filter declares. Modules whose codec
+requires a patent licence are left out unless `patents` is `"any"`. Each request is
+told to the page by a `bevaradefer` event on `window`. Without `defer` nothing
+changes. Filters built for an earlier 1.0.x load unchanged.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
