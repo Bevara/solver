@@ -353,15 +353,45 @@
      *
      * Each module handed over is recorded in `record`, and what it declares
      * goes to `declared`. */
-    function compileSideModule(url, record, declared) {
+    function compileSideModule(url, record, declared, simd) {
       const start = performance.now();
-      return compileURL(url)
-        .then(({ compiled, streamed }) => {
+      return compileVariant(url, simd)
+        .then(({ compiled, streamed, simd }) => {
           declared.push(...declaredArguments(compiled));
           if (!instantiable(compiled)) return null;
-          record.push({ url: url, ms: performance.now() - start, streamed: streamed });
+          record.push({ url: url, ms: performance.now() - start, streamed: streamed, simd: simd });
           return compiled;
         }, () => null);
+    }
+
+    /* A module may exist in two builds, with SIMD instructions and without: a
+     * browser that does not know them (before Chrome 91, Firefox 89, Safari
+     * 16.4) cannot compile the first. The page names the module, not the
+     * build: "?simd" added to the URL asks for the one with SIMD. A registry
+     * that has none, or a server of files that knows nothing of it, answers
+     * with the module as it is.
+     *
+     * The browser is asked once, with a module of one v128 function, so that
+     * nothing is downloaded in vain. */
+    let knowsSIMD = null;
+    function hasSIMD() {
+      if (knowsSIMD === null) knowsSIMD = WebAssembly.validate(new Uint8Array(
+        [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+      return knowsSIMD;
+    }
+
+    const usesSIMD = (compiled) => WebAssembly.Module.customSections(compiled, "bevara.simd").length > 0;
+
+    /* Should the build with SIMD not be served, not be the one expected or not
+     * compile, the other one is taken. */
+    async function compileVariant(url, wanted, options) {
+      if (wanted && hasSIMD() && !/^(blob|data):/.test(url)) {
+        try {
+          const result = await compileURL(url + (url.includes("?") ? "&" : "?") + "simd", options);
+          return { ...result, simd: usesSIMD(result.compiled) };
+        } catch (e) { }
+      }
+      return { ...await compileURL(url, options), simd: false };
     }
 
     function instantiable(compiled) {
@@ -665,7 +695,7 @@
         kept = { src: m.data.src, name: null, data: null, sideModules: {}, declared: [], found: [], solver: null };
         for (const lib of params.dynamicLibraries || []) {
           const url = params.locateFile(lib, "");
-          if (!kept.sideModules[url]) kept.sideModules[url] = compileSideModule(url, timings.sideModules, kept.declared);
+          if (!kept.sideModules[url]) kept.sideModules[url] = compileSideModule(url, timings.sideModules, kept.declared, m.data.simd !== false);
         }
       }
       /* those the last session found (defer) are linked at once this time */
@@ -760,11 +790,12 @@
           answer: (request, filter) => module.ccall('defer_done', 'number', ['number', 'string'], [request, filter]),
           /* Everything that may refuse the module is done here, before it is
            * linked; what is returned links it. */
-          prepare: async (url, integrity) => {
+          prepare: async (url, integrity, simd) => {
             const asked = performance.now();
             const options = { credentials: "same-origin" };
-            if (integrity) options.integrity = integrity;
-            const compiled = (await compileURL(url, limited(options))).compiled;
+            /* either build: a registry may answer with the one without SIMD */
+            if (integrity) options.integrity = integrity + (simd && simd.integrity ? " " + simd.integrity : "");
+            const compiled = (await compileVariant(url, simd && m.data.simd !== false, limited(options))).compiled;
             const compileMs = performance.now() - asked;
             const missing = module.missingSymbols(compiled);
             if (missing.required.length) throw new Error("it needs symbols @MODULE@ does not export: " + missing.required.slice(0, 10).join(", "));
@@ -802,6 +833,13 @@
          * releve est refait a la fin de session (memDone). */
         timings.mem = memSnapshot(module);
       } catch (e) {
+        /* A browser may accept the instructions and still not link the build
+         * with SIMD: once more, without. */
+        if (!previous && m.data.simd !== false && timings.sideModules.some((s) => s.simd)) {
+          console.log("The modules with SIMD cannot be linked (" + (e.message || e) + "): the session starts again without");
+          stopWatching();
+          return init({ ...m, data: { ...m.data, simd: false } });
+        }
         module = previous;
         previous = null;
         console.log(e);
@@ -980,6 +1018,12 @@
       } else if (m.data.interactive || m.data.vr) {
         registerFilter("aout", "_aout_register");
         registerFilter("vout", "_vout_register");
+      } else if (m.data.metadataOnly) {
+        /* metadata.cpp: takes the picture as it is in the file. With the usual
+         * output a decoder would be in the graph, run in the same turn as the
+         * filter that gives the metadata, and be over before the session
+         * stops. */
+        args.push("metaout");
       } else if (m.data.dst) {
         registerFilter("writegen", "_writegen_register");
         registerFilter("fout", "_fout_register");

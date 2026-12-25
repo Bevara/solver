@@ -380,7 +380,8 @@ static Bool em_fetch_in_flight(void)
 			// asking the server for the rest of a file that went silent: not idle
 			if (f._resuming && f._state === 0) return -2;
 			if (f._state !== 3 && f._state !== 4) active = true;
-			bytes += (f._bytes || 0);
+			// what was read ahead and not taken yet is progress still to come
+			bytes += (f._bytes || 0) - (f._queued || 0);
 		}
 		return active ? bytes : -1;
 	});

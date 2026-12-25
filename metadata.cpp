@@ -28,6 +28,10 @@
 
 using namespace rapidjson;
 
+extern "C" {
+#include "filter_register.h"
+}
+
 #define METADATA "Metadata"
 
 extern "C" GF_FilterSession *session;
@@ -130,6 +134,61 @@ static Value property_value(u32 p4cc, const GF_PropertyValue *p, Document::Alloc
   return Value(s ? s : "", a);
 }
 
+/* The end of a session that only reads the metadata: a sink for whatever a
+ * filter has read, compressed or not, but not for the file itself. */
+static GF_Err metaout_configure_pid(GF_Filter *filter, GF_FilterPid *pid, Bool is_remove)
+{
+  if (!is_remove)
+  {
+    GF_FilterEvent evt;
+    gf_filter_pid_init_play_event(pid, &evt, 0, 1.0, "metaout");
+    gf_filter_pid_send_event(pid, &evt);
+  }
+  return GF_OK;
+}
+
+static GF_Err metaout_process(GF_Filter *filter)
+{
+  bool over = true;
+  for (u32 i = 0; i < gf_filter_get_ipid_count(filter); i++)
+  {
+    GF_FilterPid *pid = gf_filter_get_ipid(filter, i);
+    while (gf_filter_pid_get_packet(pid))
+      gf_filter_pid_drop_packet(pid);
+    if (!gf_filter_pid_is_eos(pid))
+      over = false;
+  }
+  return over ? GF_EOS : GF_OK;
+}
+
+static const GF_FilterRegister *metaout_register(GF_FilterSession *)
+{
+  static const u32 types[] = { GF_STREAM_VISUAL, GF_STREAM_AUDIO, GF_STREAM_TEXT, GF_STREAM_METADATA };
+  static GF_FilterCapability caps[6];
+  static GF_FilterRegister reg;
+  for (u32 i = 0; i < 4; i++)
+  {
+    caps[i].code = GF_PROP_PID_STREAM_TYPE;
+    caps[i].val = PROP_UINT(types[i]);
+    caps[i].flags = GF_CAPS_INPUT;
+  }
+  caps[4].code = GF_PROP_PID_UNFRAMED;
+  caps[4].val = PROP_BOOL(GF_TRUE);
+  caps[4].flags = GF_CAPS_INPUT_EXCLUDED;
+  /* any codec: GPAC links no output that names one to an input that says
+   * nothing about it */
+  caps[5].code = GF_PROP_PID_CODECID;
+  caps[5].val = PROP_UINT(GF_CODECID_NONE);
+  caps[5].flags = GF_CAPS_INPUT_EXCLUDED;
+  reg.name = "metaout";
+  reg.max_extra_pids = (u32)-1;
+  reg.caps = caps;
+  reg.nb_caps = 6;
+  reg.configure_pid = metaout_configure_pid;
+  reg.process = metaout_process;
+  return &reg;
+}
+
 extern "C"
 {
   /* The output pids of every filter with all their properties, as a JSON
@@ -196,6 +255,10 @@ extern "C"
   {
     watching = true;
     stop_when_found = stop != 0;
+    static bool registered = false;
+    if (stop && !registered)
+      gf_filter_auto_register("metaout", metaout_register);
+    registered = registered || stop;
   }
 
   /* How many times the session has run: how the loader tells one that a trap

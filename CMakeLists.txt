@@ -15,7 +15,7 @@ endif()
 
 # Pages name the solver with its whole version, using="mm_solver_<x.y.z>": keep it
 # equal to "version" in mm_solver.json.
-set(VERSION "1.0.15")
+set(VERSION "1.0.16")
 set(MODULE mm_solver_${VERSION})
 # The parent CMakeLists depends on this target by name; exporting it keeps the
 # two from drifting apart when VERSION is bumped (they had: the root still
@@ -24,7 +24,11 @@ set(MODULE mm_solver_${VERSION})
 set(SOLVER_TARGET ${MODULE} PARENT_SCOPE)
 
 set(USE_DEBUG "-g")
-set(USE_OPT "-O3")
+# -Os: the solver moves packets and decodes nothing itself, and is no slower for it
+set(USE_OPT "-Os")
+# CMake adds these after the flags above, and its own say -O3
+set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG")
 
 if(DEBUG_MODE)
   set(USE_FLAGS "${USE_DEBUG}")

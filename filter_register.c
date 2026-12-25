@@ -2,6 +2,7 @@
 #include <emscripten/emscripten.h>
 #include <gpac/filters.h>
 
+#include <stdio.h>
 #include <string.h>
 #include "filter_register.h"
 
@@ -49,5 +50,9 @@ void gf_filter_auto_register(const char *name, filter_reg_fun fun) {
         BuiltinFilters[nb_builtin_filters].name = name;
         BuiltinFilters[nb_builtin_filters].fun = fun;
         nb_builtin_filters++;
+    } else {
+        /* the filter does not exist for the session, which would otherwise
+         * only say that nothing reads the format */
+        fprintf(stderr, "Filter \"%s\" ignored: the solver holds %d filters at most\n", name, MAX_BUILTIN_FILTERS);
     }
 }

@@ -367,7 +367,7 @@ var bevaraResolver = (() => {
     function load(entry) {
       if (!modules.has(entry)) {
         const url = new URL(entry.url || entry.file, indexURL).href;
-        modules.set(entry, host.prepare(url, entry.integrity).then((link) => {
+        modules.set(entry, host.prepare(url, entry.integrity, entry.simd).then((link) => {
           /* one at a time: linking moves the ends of the memory and table */
           const linked = linking.then(link).then((result) => {
             if (result.filters.length) nbLinked++;

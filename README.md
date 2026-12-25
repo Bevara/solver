@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.15.js and mm_solver_1.0.15.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.16.js and mm_solver_1.0.16.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,16 +48,16 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.15"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.16"`.
 
 ```bash
 source <emsdk 7.0.5>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.15.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.16.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.15` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.16` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
@@ -67,15 +67,12 @@ provenance: it is built from this repo's own GPAC tree
 (`filters/third_parties/gpac`, branch `raw`, commit 444433bcd) with
 
 ```bash
-emconfigure <gpac>/configure --enable-pic --use-xvid=no --disable-qjs \
-  --use-png=no --use-jpeg=no --disable-ogg --use-vorbis=no \
-  --extra-libs=-sERROR_ON_UNDEFINED_SYMBOLS=0
-emmake make lib
-cp bin/gcc/libgpac_static.a <player>/solver/lib/
+tools/build_gpac.sh <gpac> <build directory>      # configures, builds, copies to lib/
 ```
 
-which is what `filters/third_parties/build_thirdparties.sh` passes, under the
-Emscripten release named in `filters/third_parties/emsdk_vers.txt`. Rebuild it
+which passes the options of `filters/third_parties/build_thirdparties.sh`, plus
+`-Os` and an empty `GF_EXPORT` (the solver then exports only what `exports.cmake`
+names, 13 % less to download), under the Emscripten release named in `filters/third_parties/emsdk_vers.txt`. Rebuild it
 and copy it here whenever that tree or that toolchain moves, otherwise the
 solver links yesterday's GPAC.
 
@@ -229,6 +226,14 @@ session, and the search goes on with what that filter declares. Modules whose co
 requires a patent licence are left out unless `patents` is `"any"`. Each request is
 told to the page by a `bevaradefer` event on `window`. Without `defer` nothing
 changes. Filters built for an earlier 1.0.x load unchanged.
+
+1.0.16 is smaller: 1,604,832 bytes with brotli instead of 1,835,563. GPAC is built with
+`-Os`, and the module exports only the functions that `exports.cmake` names instead of
+everything `GF_EXPORT` marks. The surface is therefore **not** the same as before: a
+filter that imports a GPAC function no list names would not load. `tools/side_module_exports.py`
+derives the list from the built modules; it covers all those of the registry (none loses
+a symbol), and has to be run again when a filter starts using another function. It also reads a download ahead of the session
+(up to 4 MB) instead of one block per turn of its loop.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are
