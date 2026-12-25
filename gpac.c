@@ -377,8 +377,8 @@ static Bool em_fetch_in_flight(void)
 		let active = false;
 		let bytes = 0;
 		for (const f of Module._fetchers) {
-			// asking the server for the rest of a file that went silent: not idle
-			if (f._resuming && f._state === 0) return -2;
+			// asking the server for the rest of a file that went silent, or being sent again what we have: not idle
+			if ((f._resuming || f._skip) && f._state === 0) return -2;
 			if (f._state !== 3 && f._state !== 4) active = true;
 			// what was read ahead and not taken yet is progress still to come
 			bytes += (f._bytes || 0) - (f._queued || 0);

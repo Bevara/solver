@@ -202,6 +202,24 @@
 
   ansiHTML.reset();
 
+  /* The whole source, read at once. Chrome can end a body early and call it done:
+   * the page's own media element left the start of the file in the cache, and a
+   * server that compresses it (GitHub Pages) answers the request for the rest
+   * with the whole file, compressed, which Chrome cannot append. Fewer bytes than
+   * announced is how it shows; the file is then asked again without the cache.
+   * The longer of the two is kept: where the page may not see Content-Encoding,
+   * the length announced is the compressed one, and can be more than the file. */
+  async function readSource(url, options) {
+    const response = await fetch(url, options);
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (response.ok && !response.headers.get("content-encoding") && data.length < +response.headers.get("content-length")) {
+      const again = await fetch(url, Object.assign({}, options, { cache: "no-store" })).catch(() => null);
+      const whole = again && again.ok ? await again.arrayBuffer().catch(() => null) : null;
+      if (whole && whole.byteLength > data.length) return { response: again, data: new Uint8Array(whole) };
+    }
+    return { response, data };
+  }
+
   async function initSolver() {
 
 
@@ -938,11 +956,10 @@
           /* Again, after a session that read the source through httpin and
            * kept none of it: from the browser's cache if it is there, however
            * old, for it is what the page shows. */
-          const response = await fetch(m.data.src, previous ? { cache: "force-cache" } : {});
+          const { response, data } = await readSource(m.data.src, previous ? { cache: "force-cache" } : {});
           if (!response.ok) throw new Error("HTTP " + response.status);
-          const data = await response.arrayBuffer();
           src = "/preload_" + decodeURIComponent(m.data.src.split('/').pop().split('?')[0]).replace(/[^A-Za-z0-9._-]/g, '_');
-          kept.data = new Uint8Array(data);
+          kept.data = data;
           FS.writeFile(src, kept.data, { canOwn: true });
           kept.name = src;
           timings.preloadMs = performance.now() - t;
