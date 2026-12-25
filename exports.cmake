@@ -188,6 +188,14 @@ SET(SOLVER
 # N'ajouter ici qu'un symbole reellement importe par un module lateral : un
 # export superflu force le lien d'objets supplementaires et peut introduire
 # des entrees GOT irresolvables qui cassent le chargement de tous les modules.
+# bevara publish links a module with the solver and lists the filters it registers
+SET(REGISTRY_TOOLS
+    '_gf_sys_init'
+    '_gf_fs_new'
+    '_gf_fs_filters_registers_count'
+    '_gf_fs_get_filter_register'
+)
+
 SET(GPAC_SIDE_API
     '_gf_sei_loader_new'
     '_gf_sei_loader_del'
@@ -1411,6 +1419,7 @@ SET(SIDE_MODULES
 SET(EXTERNAL_FN
     ${GPAC}
     ${GPAC_SIDE_API}
+    ${REGISTRY_TOOLS}
     ${SIDE_MODULES}
     ${COMPOSITOR}
     ${PTHREADS}
