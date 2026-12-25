@@ -466,6 +466,7 @@
         //const props  = getProperty(["width", "height"]);
         if (code) console.log('(exit code ' + code + ')');
         timings.done = performance.now();
+        stopWatching();
         timings.memDone = memSnapshot(module);
         const message = {
           "exit_code": code,
@@ -515,9 +516,11 @@
        * reason given. They go to m.data.onMetadata, or as a message of their
        * own from a worker; an older page does not ask and gets none. */
       let metadataTold = !m.data.metadata;
+      let stopWatching = () => { };
       function tellMetadata(found, reason) {
         if (metadataTold) return;
         metadataTold = true;
+        stopWatching();
         if (ENVIRONMENT_IS_WORKER) {
           postMessage({ metadata: found, metadataError: reason });
         } else if (m.data.onMetadata) {
@@ -535,20 +538,19 @@
       if (m.data.metadata) {
         const scope = ENVIRONMENT_IS_WORKER ? self : window;
         const onError = (e) => {
-          if (metadataTold) {
-            scope.removeEventListener("error", onError);
-            return;
-          }
           if (timings.mainStart === undefined) return;
           const turns = module._session_turns();
           const check = (again) => {
-            if (module._session_turns() != turns) return;
+            if (metadataTold || module._session_turns() != turns) return;
             if (again) setTimeout(check, 500, false);
             else tellMetadata(undefined, "the session crashed" + (e.error && e.error.message ? ": " + e.error.message : " on an exception"));
           };
           setTimeout(check, 1000, true);
         };
         scope.addEventListener("error", onError);
+        /* the listener holds the instance, memory included: left on the page,
+         * it kept every session alive, and Chrome refuses the 124th memory */
+        stopWatching = () => scope.removeEventListener("error", onError);
       }
 
       /* All the side modules start downloading and compiling now, while the
