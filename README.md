@@ -62,9 +62,9 @@ runtime is.
 
 ## Provenance of lib/libgpac_static.a
 
-The static GPAC library is prebuilt and checked in. It no longer has unknown
-provenance: it is built from this repo's own GPAC tree
-(`filters/third_parties/gpac`, branch `raw`, commit 444433bcd) with
+The static GPAC library is prebuilt and checked in. Its sources, GPAC (LGPL) with
+our changes, are public: [Bevara/Access-open](https://github.com/Bevara/Access-open/tree/mm_solver-1.0.18),
+branch `mm_solver-1.0.18`, commit b8d33afba. It is built from them with
 
 ```bash
 tools/build_gpac.sh <gpac> <build directory>      # configures, builds, copies to lib/
