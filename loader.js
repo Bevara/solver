@@ -710,7 +710,7 @@
       let previous = m.data.again && kept && kept.src === m.data.src ? module : null;
       if (previous) timings.again = true;
       if (!previous) {
-        kept = { src: m.data.src, name: null, data: null, sideModules: {}, declared: [], found: [], solver: null };
+        kept = { src: m.data.src, name: null, data: null, type: null, sideModules: {}, declared: [], found: [], solver: null };
         for (const lib of params.dynamicLibraries || []) {
           const url = params.locateFile(lib, "");
           if (!kept.sideModules[url]) kept.sideModules[url] = compileSideModule(url, timings.sideModules, kept.declared, m.data.simd !== false);
@@ -806,6 +806,8 @@
             if (ENVIRONMENT_IS_WEB) window.dispatchEvent(new CustomEvent("bevaradefer", { detail: Object.assign({}, done) }));
           },
           answer: (request, filter) => module.ccall('defer_done', 'number', ['number', 'string'], [request, filter]),
+          identify: (request, ext, mime) => module.ccall('defer_identify', 'number', ['number', 'string', 'string'], [request, ext, mime]),
+          sourceType: () => store.type,
           /* Everything that may refuse the module is done here, before it is
            * linked; what is returned links it. */
           prepare: async (url, integrity, simd) => {
@@ -960,6 +962,7 @@
           if (!response.ok) throw new Error("HTTP " + response.status);
           src = "/preload_" + decodeURIComponent(m.data.src.split('/').pop().split('?')[0]).replace(/[^A-Za-z0-9._-]/g, '_');
           kept.data = data;
+          kept.type = response.headers.get("content-type");
           FS.writeFile(src, kept.data, { canOwn: true });
           kept.name = src;
           timings.preloadMs = performance.now() - t;

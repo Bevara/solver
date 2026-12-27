@@ -159,6 +159,7 @@ SET(SOLVER
     '_enable_defer'
     '_defer_register'
     '_defer_done'
+    '_defer_identify'
     '_defer_cap_names'
     # cwrap'ed by loader.js; exported for free under MAIN_MODULE=1, named
     # here so MAIN_MODULE=2 keeps them

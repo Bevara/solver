@@ -1,0 +1,148 @@
+From f5e89055dc36b910572c848a1f53ca0573817964 Mon Sep 17 00:00:00 2001
+Date: Sun, 27 Dec 2026 23:47:23 +0100
+Subject: [PATCH] filter_core: an application can tell a deferred pid what file
+ it carries
+
+gf_fs_describe_unresolved gives the first bytes of the file, gf_fs_defer_identify sets its extension or type.
+
+---
+ include/gpac/filters.h           | 10 ++++++++++
+ src/filter_core/filter.c         | 10 ++++++++++
+ src/filter_core/filter_defer.c   | 27 +++++++++++++++++++++++++++
+ src/filter_core/filter_pid.c     |  1 +
+ src/filter_core/filter_session.h |  6 ++++++
+ 5 files changed, 54 insertions(+)
+
+diff --git a/include/gpac/filters.h b/include/gpac/filters.h
+index 776ebd37d..93c025212 100644
+--- a/include/gpac/filters.h
++++ b/include/gpac/filters.h
+@@ -441,6 +441,15 @@ GF_NOT_SUPPORTED if it cannot be used for this PID (in both cases the PID remain
+ */
+ GF_Err gf_fs_defer_done(GF_FilterSession *session, u32 request, const char *filter_name);
+ 
++/*! Tells a suspended PID carrying a file what this file is, when its extension or MIME type are missing or wrong. To call before \ref gf_fs_defer_done
++\param session filter session
++\param request identifier given to the callback
++\param ext file extension the PID now has, or NULL for none
++\param mime MIME type the PID now has, or NULL for none. If set, the extension is not used for filters declaring MIME types
++\return GF_NOT_FOUND if the PID no longer waits for this request, error if any
++*/
++GF_Err gf_fs_defer_identify(GF_FilterSession *session, u32 request, const char *ext, const char *mime);
++
+ /*! Gets the number of PIDs suspended by deferred resolution
+ \param session filter session
+ \return number of PIDs
+@@ -453,6 +462,7 @@ The description is a JSON object:
+ - request, pid: identifiers given to the callback
+ - name, from: name of the PID, and register name of its filter
+ - extTrusted: false if the file extension shall not be used to select a filter that also declares MIME types
++- head: the first bytes of the file, up to 512, in hexadecimal; only for a PID that carries a file whose start was read
+ - props: the properties, an array of [property, value], property being a 4CC as a number, or a name
+ - refused: names of the filters which already refused this PID
+ - dests: the filters it was to be connected to: name, encoder (codec ID if loaded as "c=CODEC", 0 otherwise) and caps
+diff --git a/src/filter_core/filter.c b/src/filter_core/filter.c
+index 54ad23760..dd33dfee2 100644
+--- a/src/filter_core/filter.c
++++ b/src/filter_core/filter.c
+@@ -4856,6 +4856,16 @@ GF_Err gf_filter_pid_raw_new(GF_Filter *filter, const char *url, const char *loc
+ 		}
+ 	}
+ 
++	//an application looking for a filter tells the format by the first bytes, see gf_fs_describe_unresolved
++	if (filter->session->on_unresolved && probe_data && probe_size && !pid->defer_head) {
++		u32 head_size = MIN(probe_size, GF_DEFER_HEAD_SIZE);
++		pid->defer_head = gf_malloc(head_size);
++		if (pid->defer_head) {
++			memcpy(pid->defer_head, probe_data, head_size);
++			pid->defer_head_size = head_size;
++		}
++	}
++
+ 	ext_not_trusted = GF_FALSE;
+ 	//probe data
+ 	if ((!mime_type || !trust_mime) && !filter->no_probe && is_new_pid && probe_data && probe_size && !(filter->session->flags & GF_FS_FLAG_NO_PROBE)) {
+diff --git a/src/filter_core/filter_defer.c b/src/filter_core/filter_defer.c
+index a49ce3113..c4e6c37be 100644
+--- a/src/filter_core/filter_defer.c
++++ b/src/filter_core/filter_defer.c
+@@ -207,6 +207,25 @@ void gf_filter_defer_adapter_task(GF_FSTask *task)
+ 	gf_filter_renegotiate_output_task(task);
+ }
+ 
++GF_EXPORT
++GF_Err gf_fs_defer_identify(GF_FilterSession *fsess, u32 request, const char *ext, const char *mime)
++{
++	GF_PropertyMap *map;
++	GF_FilterPid *pid;
++	GF_Err e;
++	if (!fsess || !request) return GF_BAD_PARAM;
++	pid = gf_fs_get_deferred(fsess, request, NULL);
++	if (!pid) return GF_NOT_FOUND;
++	if (pid->defer_adapter) return GF_BAD_PARAM;
++	//in place: a new map would have the packets already sent, and the next ones, configure the filter twice
++	map = gf_list_last(pid->properties);
++	if (!map) return GF_BAD_PARAM;
++	e = gf_props_set_property(map, GF_PROP_PID_FILE_EXT, NULL, NULL, (ext && ext[0]) ? &PROP_STRING(ext) : NULL);
++	if (!e) e = gf_props_set_property(map, GF_PROP_PID_MIME, NULL, NULL, (mime && mime[0]) ? &PROP_STRING(mime) : NULL);
++	pid->ext_not_trusted = (mime && mime[0]) ? GF_TRUE : GF_FALSE;
++	return e;
++}
++
+ GF_EXPORT
+ GF_Err gf_fs_defer_done(GF_FilterSession *fsess, u32 request, const char *filter_name)
+ {
+@@ -367,6 +386,14 @@ char *gf_fs_describe_unresolved(GF_FilterSession *fsess, GF_FilterPid *pid)
+ 	js_add(&t, ",\"extTrusted\":");
+ 	js_add(&t, pid->ext_not_trusted ? "false" : "true");
+ 
++	if (pid->defer_head) {
++		char szHex[2*GF_DEFER_HEAD_SIZE + 1];
++		for (i=0; i<pid->defer_head_size; i++) sprintf(szHex + 2*i, "%02x", pid->defer_head[i]);
++		js_add(&t, ",\"head\":\"");
++		js_add(&t, szHex);
++		js_add(&t, "\"");
++	}
++
+ 	js_add(&t, ",\"props\":[");
+ 	idx = nb_out = 0;
+ 	while (1) {
+diff --git a/src/filter_core/filter_pid.c b/src/filter_core/filter_pid.c
+index 025f6ad24..384587454 100644
+--- a/src/filter_core/filter_pid.c
++++ b/src/filter_core/filter_pid.c
+@@ -6291,6 +6291,7 @@ void gf_filter_pid_del(GF_FilterPid *pid)
+ 		}
+ 	}
+ 	if (pid->name) gf_free(pid->name);
++	if (pid->defer_head) gf_free(pid->defer_head);
+ 	gf_free(pid);
+ }
+ 
+diff --git a/src/filter_core/filter_session.h b/src/filter_core/filter_session.h
+index c68dbc669..504704b51 100644
+--- a/src/filter_core/filter_session.h
++++ b/src/filter_core/filter_session.h
+@@ -546,6 +546,9 @@ struct __gf_filter_session
+ 
+ //true if one of the output pids of the filter waits for a filter to be registered
+ Bool gf_filter_has_deferred_pids(GF_Filter *filter);
++//what is kept of the start of a file to tell its format
++#define GF_DEFER_HEAD_SIZE	512
++
+ //a destination of the pid asked for other properties (pixel format...) and the pid's filter cannot give them: checks if a
+ //registered filter converts and, if none does, asks the application for one. Returns true while the pid waits for it
+ Bool gf_filter_pid_defer_adapter(GF_FilterPid *pid);
+@@ -1177,6 +1180,9 @@ struct __gf_filter_pid
+ 	Bool defer_exhausted;
+ 	//filter to connect to even though no complete chain is known yet
+ 	const GF_FilterRegister *defer_step;
++	//first bytes of the file the pid carries, only kept if on_unresolved is set
++	u8 *defer_head;
++	u32 defer_head_size;
+ };
+ 
+ 
+-- 
+2.54.0 (Apple Git-157)
+

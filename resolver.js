@@ -297,6 +297,67 @@ var bevaraResolver = (() => {
       return null;
     }
 
+    /*
+     * The modules worth loading for a file, from the likeliest, and as what:
+     * [{first: filters of the index, pid: the file as they know it, ext, mime}].
+     *
+     * Three things tell a file: its extension, the type the server gives, and
+     * how it begins, compared with the signatures of the index (see
+     * signatures.js in the registry). Where they agree there is no doubt. A
+     * signature that says something else is right, a file may be mislabeled.
+     * But a module of which the index has no signature is not contradicted by
+     * those of the others: its format may be made of theirs. Among signatures
+     * the longest is the most precise: a JPEG-LS file also begins as a JPEG
+     * does. One shared by several formats (a ZIP archive, text) only confirms.
+     */
+    function guesses(pid, filters, sourceType) {
+      const props = propsOf(pid), ext = props.get(EXT);
+      let mime = props.get(MIME) || sourceType || null;
+      mime = mime && String(mime).split(";")[0].trim().toLowerCase();
+      if (/octet-|^binary\/|^text\/plain$|^application\/(x-)?(binary|download|force-download|unknown)$/.test(mime)) mime = null;
+      const as = (e, m) => {
+        const now = new Map(props);
+        e ? now.set(EXT, e) : now.delete(EXT);
+        m ? now.set(MIME, m) : now.delete(MIME);
+        return { ext: e || null, mime: m || null, pid: Object.assign({}, pid, { props: [...now], extTrusted: !m }) };
+      };
+      const known = new Map();   // one description of the file for each name it goes by
+      const named = (e, m) => {
+        const key = (e || "") + " " + (m || "");
+        if (!known.has(key)) known.set(key, as(e, m));
+        return known.get(key);
+      };
+      const takes = (f, guess) => namesIt(f.filter, propsOf(guess.pid), guess.pid.extTrusted);
+      const head = bytesOf(pid.head), text = head.length > 0 && isText(head), groups = new Map();
+      for (const f of filters) {
+        const byExt = ext && takes(f, named(ext)), byMime = mime && takes(f, named(null, mime));
+        let length = 0, told = null, declared = false;
+        for (const s of f.module.signatures || []) {
+          if (ext && s.ext.includes(ext)) declared = true;
+          const n = matchOf(s, head, text);
+          if (!n) continue;
+          const confirms = byMime || (byExt && s.ext.includes(ext));
+          if ((s.shared || s.text) && !confirms) continue;
+          if (n <= length) continue;
+          const e = byExt && s.ext.includes(ext) ? ext : s.ext.find((e) => takes(f, named(e)));
+          if (e) { length = n; told = e; }
+        }
+        const byName = byExt || byMime;
+        if (!byName && !told) continue;
+        /* without the start of the file, nothing is confirmed nor contradicted */
+        const rank = !head.length ? 1 : told && byName ? 0 : told ? 2 : declared ? 3 : 1;
+        const guess = byMime && !byExt ? named(null, mime) : told ? named(told) : named(ext);
+        const order = [rank, rank === 0 || rank === 2 ? -length : byExt && byMime ? 0 : byMime ? 1 : 2];
+        const key = JSON.stringify([order, guess.ext, guess.mime]);
+        if (!groups.has(key)) groups.set(key, { order: order, guess: guess, first: new Set() });
+        groups.get(key).first.add(f);
+      }
+      const list = [...groups.values()], agreed = Math.min(...list.filter((g) => g.order[0] === 0).map((g) => g.order[1]));
+      /* a longer signature than the one that agrees with the name goes before it */
+      for (const g of list) if (g.order[0] === 2 && g.order[1] < agreed && agreed < 0) g.order = [-1, g.order[1]];
+      return list.sort((a, b) => compare(a.order, b.order)).map((g) => Object.assign({ first: g.first }, g.guess));
+    }
+
     /* The filters that take the pid as it is and give what its destination asks
      * of it, `pid.convert`: 16-bit grey to RGB, RGB to YUV... Only those that
      * say so of each property. The first is the best. */
@@ -310,7 +371,33 @@ var bevaraResolver = (() => {
       }) && accepts({ bundles: [n.bundle] }, props, pid.extTrusted))).sort((a, b) => compare(cost(a), cost(b)));
     }
 
-    return { search: search, candidates: candidates, prepare: prepare, accepts: accepts, converters: converters };
+    return { search: search, candidates: candidates, guesses: guesses, isFile: (pid) => propsOf(pid).get(TYPE) === FILE, prepare: prepare, accepts: accepts, converters: converters };
+  }
+
+  const bytesOf = (hex) => {
+    const bytes = new Uint8Array((hex || "").length >> 1);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(2 * i, 2), 16);
+    return bytes;
+  };
+
+  /* No byte a text does not have, or it says it is UTF-16. */
+  function isText(head) {
+    if ((head[0] === 0xFF && head[1] === 0xFE) || (head[0] === 0xFE && head[1] === 0xFF)) return true;
+    return head.every((c) => c >= 32 || (c >= 9 && c <= 13) || c === 26 || c === 27);
+  }
+
+  /* How many bytes of a signature the start of a file has, 0 if it differs. */
+  function matchOf(signature, head, text) {
+    let longest = signature.text && text ? 1 : 0;
+    for (const magic of signature.magic || []) {
+      let n = 0;
+      for (let i = 0; i < magic.length && n >= 0; i += 2) {
+        const bytes = bytesOf(magic[i + 1]);
+        n = bytes.every((b, k) => head[magic[i] + k] === b) ? n + bytes.length : -1;
+      }
+      longest = Math.max(longest, n);
+    }
+    return longest;
   }
 
   /* Whether the page lets a module be used. A module whose codec requires a
@@ -329,6 +416,10 @@ var bevaraResolver = (() => {
    *                     it cannot be
    *   answer(request, filter)   resumes the pid, returns 0 if it is; "*" has
    *                     it searched again, "" given up
+   *   identify(request, ext, mime)   optional, says what a file is before
+   *                     answer(), when its name does not or is wrong
+   *   sourceType()      optional, the MIME type the server gave, when the
+   *                     source of the session does not know it
    *   gone()            true once the session is
    *   log(text)
    *   progress(done)    a request came, then was dealt with: "ms" is then set.
@@ -345,7 +436,7 @@ var bevaraResolver = (() => {
     });
     indexLoaded.catch(() => { });   // told to who asks for it
     let catalog = null, engine = null;
-    const modules = new Map(), broken = new Map(), offered = new Map();
+    const modules = new Map(), broken = new Map(), offered = new Map(), original = new Map();
     let linking = Promise.resolve();
     let nbLinked = 0;       // modules that brought filters
 
@@ -459,13 +550,35 @@ var bevaraResolver = (() => {
         const local = new Set(pid.filters.map((f) => f.name));
         const registered = pid.filters.filter((f) => f.caps).map((f) => engine.prepare(fromGPAC(f), null, true));
         const remote = all.filter((f) => !local.has(f.name));
-        const first = engine.candidates(pid, remote);
+        /* a file asked for again is as it came, not as it was tried */
+        const file = !!host.identify && engine.isFile(pid);
+        if (file) {
+          if (!original.has(pid.pid)) original.set(pid.pid, { props: pid.props, extTrusted: pid.extTrusted });
+          Object.assign(pid, original.get(pid.pid));
+        }
+        const source = pid.from === "fin" && host.sourceType ? host.sourceType() : null;
+        const guesses = file ? engine.guesses(pid, remote, source) : [{ first: engine.candidates(pid, remote), pid: pid }];
+        if (!guesses.length) guesses.push({ first: new Set(), pid: pid });
+        let guess = guesses[0];
+        /* the first guess for which there is a chain */
+        const search = (filters) => {
+          for (const g of guesses) {
+            const chain = engine.search(g.pid, filters, g.first);
+            if (chain) { guess = g; return chain; }
+          }
+          return null;
+        };
         const lacking = new Set();    // filters their module turned out not to hold
         const here = registered.filter((f) => !refused.has(f.name));
         for (; ;) {
           if (host.gone()) return;
           const usable = remote.filter((f) => !broken.has(f.module) && !lacking.has(f) && !refused.has(f.name));
-          const chain = engine.search(pid, here.filter((f) => !refused.has(f.name)).concat(usable.filter((f) => allowed(f.module, options.patents))), first);
+          const mine = here.filter((f) => !refused.has(f.name));
+          let chain = search(mine.concat(usable));
+          /* what the file needs is there, and the page does not let it be used:
+           * another way to the same guess, not another guess */
+          if (chain && chain.some((f) => f.module && !allowed(f.module, options.patents)))
+            chain = engine.search(guess.pid, mine.concat(usable.filter((f) => allowed(f.module, options.patents))), guess.first);
           if (!chain) {
             /* the pid was described before the modules asked for by others came:
              * one of them may hold what the index does not say it does */
@@ -476,14 +589,14 @@ var bevaraResolver = (() => {
               host.answer(pid.request, "*");
               return;
             }
-            const other = engine.search(pid, here.concat(usable), first);
+            const other = search(here.concat(usable));
             const locked = other ? other.filter((f) => f.module && !allowed(f.module, options.patents)) : [];
             done.error = locked.length
               ? what + " without " + locked.map((f) => f.module.name + " (" + (f.module.patents.note || f.module.patents.status) + ")").join(", ")
               + ', which requires a patent licence: patents="any" allows it'
               : what + " in " + indexURL;
             /* a module that would have done, had it loaded */
-            const lost = engine.search(pid, here.concat(remote.filter((f) => !lacking.has(f) && !refused.has(f.name))), first);
+            const lost = search(here.concat(remote.filter((f) => !lacking.has(f) && !refused.has(f.name))));
             const reasons = lost ? [...new Set(lost.filter((f) => broken.has(f.module)).map((f) => broken.get(f.module)))] : [];
             if (reasons.length) done.error += " (" + reasons.join("; ") + ")";
             break;
@@ -508,6 +621,7 @@ var bevaraResolver = (() => {
           }
           if (host.gone()) return;
           let name = step.name;
+          if (file) host.identify(pid.request, guess.ext, guess.mime);
           let code = host.answer(pid.request, name);
           if (step.module && code == host.FILTER_NOT_FOUND) {
             /* Not under this name: a wrapper of FFmpeg is renamed when it is
@@ -521,6 +635,7 @@ var bevaraResolver = (() => {
           }
           if (code == 0) {
             done.filter = name;
+            if (file) done.as = guess.ext || guess.mime;
             done.chain = [name].concat(chain.slice(1).map((f) => f.name));
             host.log(pid.from + " -> " + name + (step.module ? " (" + step.module.name + ")" : "") + ", " + Math.round(performance.now() - done.start) + " ms");
             return;

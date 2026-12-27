@@ -39,7 +39,7 @@ emcmake cmake .
 emmake make
 ```
 
-Once built, you can use and distribute mm_solver_1.0.19.js and mm_solver_1.0.19.wasm with your universal tags.
+Once built, you can use and distribute mm_solver_1.0.20.js and mm_solver_1.0.20.wasm with your universal tags.
 
 ## Documentation
 
@@ -48,23 +48,23 @@ For more details, please visit our documentation at https://bevara.com/documenta
 ## Publishing it as a runtime
 
 `solver.json` makes this directory a **runtime** for the Bevara registry: the
-main module that accessors link against, named by pages as `using="mm_solver_1.0.19"`.
+main module that accessors link against, named by pages as `using="mm_solver_1.0.20"`.
 
 ```bash
 source <emsdk 7.0.5>/emsdk_env.sh      # third_parties/emsdk_vers.txt
-bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.19.js and .wasm, signs, uploads
+bevara publish --build                  # builds .bevara/.build/mm_solver_1.0.20.js and .wasm, signs, uploads
 ```
 
 The version is the generation (`set(VERSION "1")` in CMakeLists.txt), the
 licence comes from `LICENCE`, and the built-in filters from `loader.js`.
-Filters whose `"using"` names `mm_solver_1.0.19` can only be published once this
+Filters whose `"using"` names `mm_solver_1.0.20` can only be published once this
 runtime is.
 
 ## Provenance of lib/libgpac_static.a
 
 The static GPAC library is prebuilt and checked in. Its sources, GPAC (LGPL) with
 our changes, are public: [Bevara/Access-open](https://github.com/Bevara/Access-open/tree/mm_solver-1.0.19),
-branch `mm_solver-1.0.19`, commit 87eee5f81. It is built from them with
+branch `mm_solver-1.0.19`, commit 87eee5f81, with `lib/gpac-file-signatures.patch` applied. It is built from them with
 
 ```bash
 tools/build_gpac.sh <gpac> <build directory>      # configures, builds, copies to lib/
@@ -246,6 +246,15 @@ than announced is how it shows, and the file is asked again without the cache.
 clock of the old position caught up with the new one, and the pictures a decoder still held could
 set it back. A source that loops now goes on giving its position, and keeps the volume that the
 page asked for: it came back at 100 % on the second round.
+
+1.0.20 tells a file by three clues when it looks for its first filter: the extension, the
+type the server gives, and how the file begins, compared with the `signatures` of the
+catalog. A filter these agree on comes first; a signature is believed against the name;
+a filter without a signature still goes by the name. A file named wrongly, without an
+extension or served as `application/octet-stream` is then found, with the only module it needs.
+GPAC gives the first 512 bytes in `gf_fs_describe_unresolved` (`head`), and
+`gf_fs_defer_identify` tells it what the file is before `gf_fs_defer_done`. A catalog
+without signatures works as before.
 
 A surface check does not see everything, though: structures a side module
 reads from memory the main module filled (`GF_HEVCConfig`, for instance) are

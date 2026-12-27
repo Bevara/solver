@@ -20,6 +20,7 @@
 typedef Bool (*gf_fs_on_unresolved_pid)(void *udta, GF_FilterPid *pid, u32 pid_id, u32 request);
 void gf_fs_set_unresolved_callback(GF_FilterSession *session, gf_fs_on_unresolved_pid on_unresolved, void *udta);
 GF_Err gf_fs_defer_done(GF_FilterSession *session, u32 request, const char *filter_name);
+GF_Err gf_fs_defer_identify(GF_FilterSession *session, u32 request, const char *ext, const char *mime);
 char *gf_fs_describe_unresolved(GF_FilterSession *session, GF_FilterPid *pid);
 char *gf_fs_get_cap_names(void);
 void gf_fs_force_non_blocking(GF_FilterSession *fs);
@@ -85,6 +86,14 @@ int defer_done(int request, const char *filter_name)
 {
 	if (!session) return GF_NOT_FOUND;
 	return gf_fs_defer_done(session, (u32) request, (filter_name && filter_name[0]) ? filter_name : NULL);
+}
+
+/* Gives a file the extension or the type it should have had, before defer_done:
+ * GPAC selects its filters by them. */
+int defer_identify(int request, const char *ext, const char *mime)
+{
+	if (!session) return GF_NOT_FOUND;
+	return gf_fs_defer_identify(session, (u32) request, ext, mime);
 }
 
 /* The values of the constants a catalog names capabilities with, as JSON. */
