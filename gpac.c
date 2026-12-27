@@ -92,6 +92,9 @@ const char *get_metadata(void);
 void check_metadata(void);
 //defer.c
 void setup_defer(void);
+void checkCallback(void);
+void forgetVolume(void);
+void restoreVolume(void);
 
 #ifdef GPAC_CONFIG_EMSCRIPTEN
 static Bool has_console;
@@ -606,6 +609,7 @@ int gpac_main(int _argc, char **_argv)
 	nb_loops = runfor = 0;
 	//u32
 	exit_mode = enable_reports = loops_done = 0;
+	forgetVolume();
 	//u64
 	run_start_time = 0;
 	report_filter = NULL;
@@ -1229,6 +1233,8 @@ restart:
 		gpac_exit(1);
 	}
 	setup_defer();
+	//a session played again (-sloop) reports what the page asked of the first one, the playback position included
+	if (loops_done) checkCallback();
 	if (override_seps) gf_fs_set_separators(session, separator_set);
 	if (load_test_filters) gf_fs_register_test_filters(session);
 
@@ -1590,6 +1596,9 @@ restart:
 		}
 		GF_LOG(GF_LOG_WARNING, GF_LOG_APP, ("\n"));
 	}
+
+	//its outputs are there: at the volume the page asked of the first one
+	if (loops_done) restoreVolume();
 
 	if (enable_prompt || (runfor>0)) {
 		if (enable_prompt && !loops_done) {

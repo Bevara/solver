@@ -190,12 +190,14 @@ void sendPause()
 }
 
 /* Seeking, as gpac's own player does: an update of the outputs' start makes
- * each send STOP then PLAY from that time upstream. While paused (speed 0),
- * vout applies it on resume. */
+ * each send STOP then PLAY from that time upstream, and forget the clock of the
+ * position they leave. While paused (speed 0), vout applies it on resume. aout
+ * goes first: it gives the clock vout follows, and must have stopped giving the
+ * old one when vout looks for the new one. */
 void sendSeek(const char *start)
 {
-	gf_fs_send_update(session, "vout", NULL, "start", start, 0);
 	gf_fs_send_update(session, "aout", NULL, "start", start, 0);
+	gf_fs_send_update(session, "vout", NULL, "start", start, 0);
 }
 
 /* The output of the session registered as `name` (vout, aout), with its
@@ -275,9 +277,25 @@ Double getDuration()
 	return duration;
 }
 
+/* The volume the page asked for, if it did, for a session played again (-sloop):
+ * its audio output is a new one, at its own volume. */
+static char asked_volume[8];
+
 void sendVolume(const char *vol)
 {
 	gf_fs_send_update(session, "aout", NULL, "vol", vol, 0);
+	snprintf(asked_volume, sizeof(asked_volume), "%s", vol);
+}
+
+void forgetVolume()
+{
+	asked_volume[0] = 0;
+}
+
+void restoreVolume()
+{
+	if (asked_volume[0])
+		gf_fs_send_update(session, "aout", NULL, "vol", asked_volume, 0);
 }
 
 u32 getVolume()
